@@ -2297,3 +2297,14 @@ contributi 24,00, netto 776,00, comunicazione soglia preservata. Dati puliti.
    - all'apertura: ricerca per nome (liste > 6) + elenco scrollabile (maxHeight 240) con spunta
    - Confermato a video: "Assegna Coach (3)" con chip FARO REMO/FERRI SARA/RICA FEDE.
 Build web + inject-seo rifatti, expo riavviato.
+
+## 29/11/2026 — Attestato di versamento: colonna "Modalità di pagamento"
+Richiesta: nell'ATTESTATO DI VERSAMENTO deve comparire la modalità di pagamento
+(Bonifico/Assegno/Contanti/POS) richiesta per la detrazione fiscale.
+- src/utils/fiscalReceipt.ts: aggiunta colonna "Modalità" nel "Dettaglio versamenti"
+  (tra Data Pagamento e Importo) con helper methodLabel (normalizza Contanti/Bonifico/POS/
+  Assegno/Online); TOTALE VERSATO colspan 3→4.
+- Caller admin (app/admin/athlete/[id].tsx) già passa payment_method.
+- Backend GET /payments/{id}/fiscal-receipt: ora `notes` = note reali del pagamento
+  (prima duplicava il metodo); `payment_method` = _method_label(p) per la nuova colonna.
+Build web + expo riavviato.

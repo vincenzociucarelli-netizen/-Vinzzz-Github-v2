@@ -88,16 +88,29 @@ export const generateReceiptHTML = (data: ReceiptData): string => {
   const totalPaid = data.payments.reduce((sum, p) => sum + (p.amount || 0), 0);
   
   // Generate payments table rows
+  const methodLabel = (raw?: string): string => {
+    const pm = (raw || '').trim().toLowerCase();
+    if (!pm || pm === '-') return '-';
+    if (pm === 'stripe' || pm.includes('online')) return 'Online';
+    if (pm.includes('contant') || pm === 'cash') return 'Contanti';
+    if (pm.includes('bonifico') || pm.includes('bank') || pm.includes('wire')) return 'Bonifico';
+    if (pm === 'pos' || pm.includes('carta') || pm.includes('card')) return 'POS';
+    if (pm.includes('assegno') || pm.includes('cheque')) return 'Assegno';
+    return (raw || '').trim();
+  };
+
   const paymentRows = data.payments.map((payment, index) => {
     const bgColor = index % 2 === 0 ? '#fff' : '#f5f5f5';
     const payDate = formatDateIT(payment.date);
     const note = payment.notes || '-';
-    
+    const method = methodLabel(payment.payment_method);
+
     return `
       <tr style="background-color: ${bgColor};">
         <td style="padding: 6px; border: 1px solid #ddd; text-align: center;">${payment.receipt_number || '-'}</td>
         <td style="padding: 6px; border: 1px solid #ddd; text-align: left;">${note}</td>
         <td style="padding: 6px; border: 1px solid #ddd; text-align: center;">${payDate}</td>
+        <td style="padding: 6px; border: 1px solid #ddd; text-align: center; font-weight: 600;">${method}</td>
         <td style="padding: 6px; border: 1px solid #ddd; text-align: right;">${formatCurrency(payment.amount || 0)}</td>
       </tr>
     `;
@@ -250,13 +263,14 @@ export const generateReceiptHTML = (data: ReceiptData): string => {
               <th>N. Prog.</th>
               <th>Note</th>
               <th>Data Pagamento</th>
+              <th>Modalità</th>
               <th style="text-align: right;">Importo</th>
             </tr>
           </thead>
           <tbody>
             ${paymentRows}
             <tr class="total-row">
-              <td colspan="3"><b>TOTALE VERSATO alla data del: ${dateStr}</b></td>
+              <td colspan="4"><b>TOTALE VERSATO alla data del: ${dateStr}</b></td>
               <td style="text-align: right;"><b>${formatCurrency(totalPaid)}</b></td>
             </tr>
           </tbody>
