@@ -2308,3 +2308,10 @@ Richiesta: nell'ATTESTATO DI VERSAMENTO deve comparire la modalità di pagamento
 - Backend GET /payments/{id}/fiscal-receipt: ora `notes` = note reali del pagamento
   (prima duplicava il metodo); `payment_method` = _method_label(p) per la nuova colonna.
 Build web + expo riavviato.
+
+## 29/11/2026 — Nomi duplicati nel selettore dirigenti (es. TAMBURI SILVIA ×2)
+Causa: due ACCOUNT distinti in db.users con lo stesso full_name (id diversi) → non è un bug
+di visualizzazione, /users/dirigenti li restituisce entrambi. PersonMultiSelect ora, quando lo
+stesso nome compare più volte nella lista, mostra l'EMAIL come sottotitolo per distinguerli
+(SelectablePerson.email opzionale, già fornito da availableDirigenti/CoachInfo). Nessuna
+cancellazione dati: l'eliminazione del duplicato va fatta dall'utente nella gestione Dirigenti.

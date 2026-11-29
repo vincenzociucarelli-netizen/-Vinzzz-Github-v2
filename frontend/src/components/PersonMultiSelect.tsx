@@ -5,6 +5,7 @@ import { Ionicons } from './Icon';
 export interface SelectablePerson {
   id: string;
   full_name: string;
+  email?: string;
 }
 
 interface Props {
@@ -58,6 +59,13 @@ export default function PersonMultiSelect({
     if (!q) return sorted;
     return sorted.filter((p) => p.full_name.toLowerCase().includes(q));
   }, [sorted, query]);
+
+  // Nomi presenti più di una volta: mostriamo l'email per distinguerli (es. due "TAMBURI SILVIA")
+  const duplicateNames = useMemo(() => {
+    const counts: Record<string, number> = {};
+    people.forEach((p) => { const k = (p.full_name || '').trim().toLowerCase(); counts[k] = (counts[k] || 0) + 1; });
+    return new Set(Object.keys(counts).filter((k) => counts[k] > 1));
+  }, [people]);
 
   const count = selectedIds.length;
 
@@ -117,6 +125,7 @@ export default function PersonMultiSelect({
             <ScrollView style={styles.scroll} nestedScrollEnabled keyboardShouldPersistTaps="handled">
               {filtered.map((p) => {
                 const sel = selectedIds.includes(p.id);
+                const isDup = duplicateNames.has((p.full_name || '').trim().toLowerCase());
                 return (
                   <TouchableOpacity
                     key={p.id}
@@ -127,9 +136,14 @@ export default function PersonMultiSelect({
                     <View style={[styles.avatar, { backgroundColor: color }]}>
                       <Text style={styles.avatarText}>{getInitials(p.full_name)}</Text>
                     </View>
-                    <Text style={[styles.rowName, sel && { fontWeight: '700', color: '#111827' }]} numberOfLines={1}>
-                      {p.full_name}
-                    </Text>
+                    <View style={styles.rowNameWrap}>
+                      <Text style={[styles.rowName, sel && { fontWeight: '700', color: '#111827' }]} numberOfLines={1}>
+                        {p.full_name}
+                      </Text>
+                      {isDup && p.email ? (
+                        <Text style={styles.rowSub} numberOfLines={1}>{p.email}</Text>
+                      ) : null}
+                    </View>
                     <Ionicons
                       name={sel ? 'checkmark-circle' : 'ellipse-outline'}
                       size={22}
@@ -171,6 +185,8 @@ const styles = StyleSheet.create({
   avatar: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   avatarText: { color: '#fff', fontSize: 11, fontWeight: '700' },
   rowName: { flex: 1, fontSize: 14, color: '#374151' },
+  rowNameWrap: { flex: 1 },
+  rowSub: { fontSize: 11, color: '#9CA3AF', marginTop: 1 },
   emptyText: { fontSize: 13, color: '#9CA3AF', marginTop: 8 },
   helper: { fontSize: 11.5, color: '#9CA3AF', marginTop: 6 },
 });
