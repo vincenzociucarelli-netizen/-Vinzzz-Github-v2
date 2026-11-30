@@ -367,7 +367,9 @@ export default function PaymentsHistoryPage() {
               ))}
               {(rateSummary.recurring.due > 0 || rateSummary.recurring.paid > 0) ? (
                 <View style={styles.tRow} testID="fascia-recurring">
-                  <Text style={styles.tCellL}>Ricorrenti</Text>
+                  <Text style={styles.tCellL}>
+                    Ricorrenti{rateSummary.recurring.active_count ? ` (${rateSummary.recurring.active_count} in essere)` : ''}
+                  </Text>
                   <Text style={styles.tCell}>{formatCurrency(rateSummary.recurring.due)}</Text>
                   <Text style={[styles.tCell, { color: '#2E7D32' }]}>{formatCurrency(rateSummary.recurring.paid)}</Text>
                   <Text style={[styles.tCell, { color: rateSummary.recurring.residuo > 0 ? '#C62828' : '#2E7D32', fontWeight: '700' }]}>{formatCurrency(rateSummary.recurring.residuo)}</Text>

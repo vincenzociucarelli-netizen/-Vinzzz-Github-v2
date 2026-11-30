@@ -2315,3 +2315,18 @@ di visualizzazione, /users/dirigenti li restituisce entrambi. PersonMultiSelect 
 stesso nome compare più volte nella lista, mostra l'EMAIL come sottotitolo per distinguerli
 (SelectablePerson.email opzionale, già fornito da availableDirigenti/CoachInfo). Nessuna
 cancellazione dati: l'eliminazione del duplicato va fatta dall'utente nella gestione Dirigenti.
+
+## 30/11/2026 — Riepilogo rate: riga "Ricorrenti" dal totale del PIANO
+Problema: la riga Ricorrenti mostrava Dovuto=Pagato (residuo 0) perché il "Dovuto" sommava solo
+le rate Stripe GIÀ generate (=incassate), non il totale concordato del piano.
+Fix in GET /admin/payments/rate-summary (server.py):
+- Carica db.recurring_plans della società. Dovuto = somma total_amount dei piani in essere
+  (status active/paused/completed). Pagato = somma incassi reali (payments con recurring_plan_id,
+  paid=True, non refunded). Residuo = Dovuto - Pagato.
+- Aggiunti recurring.active_count (piani attivi+sospesi) e recurring.plans_due_count.
+- Rimosso il vecchio calcolo per-pagamento nel loop atleti.
+Frontend (app/admin/payments-history.tsx): la riga mostra "Ricorrenti (N in essere)".
+Verificato E2E su dati sintetici: piano 2000, incassato 600 → due 2000 / paid 600 / residuo 1400 /
+active_count 1. Dati di test puliti.
+Nota: il TOTALE della tabella ora include il totale dei piani ricorrenti, quindi può differire
+dalle card in alto (Dovuto/Incassato) che si basano sulle sole rate generate.

@@ -18178,6 +18178,33 @@ async def get_rate_summary(current_user = Depends(get_current_user)):
     for p in payments:
         pay_by_ath.setdefault(p["athlete_id"], []).append(p)
 
+    # 🆕 30/11/2026 — Ricorrenti dal PIANO (non dalle sole rate già generate):
+    #   Dovuto  = somma del totale concordato dei piani in essere (attivi/sospesi/completati)
+    #   Pagato  = somma degli incassi reali (rate Stripe andate a buon fine)
+    #   Residuo = Dovuto - Pagato
+    rec_plans = await db.recurring_plans.find(
+        {"society_id": society_id} if society_id else {}
+    ).to_list(100000)
+    plan_due_ids = set()       # piani che concorrono al "dovuto" (concordati e in corso/chiusi)
+    rec_due_total = 0.0
+    rec_active_count = 0       # piani ancora "in essere" (attivi o sospesi)
+    for pl in rec_plans:
+        st = (pl.get("status") or "").lower()
+        if st in ("active", "paused"):
+            rec_active_count += 1
+        if st in ("active", "paused", "completed"):
+            plan_due_ids.add(pl.get("id"))
+            rec_due_total += float(pl.get("total_amount") or 0)
+    rec_paid_total = 0.0
+    if plan_due_ids:
+        rec_pays = await db.payments.find(
+            {"recurring_plan_id": {"$in": list(plan_due_ids)}, "paid": True}
+        ).to_list(100000)
+        for rp in rec_pays:
+            if rp.get("status") == "refunded":
+                continue
+            rec_paid_total += float(rp.get("amount", 0) or 0)
+
     def _schedule_for(team: dict, discount: float):
         """Ritorna la lista degli importi dovuti per rata (sconto sull'ultima rata > 0)."""
         amounts = []
@@ -18204,7 +18231,11 @@ async def get_rate_summary(current_user = Depends(get_current_user)):
 
     max_rate = 0
     rate_agg: dict = {}   # idx -> {due, paid, residuo}
-    rec = {"due": 0.0, "paid": 0.0, "residuo": 0.0}
+    rec = {
+        "due": round(rec_due_total, 2),
+        "paid": round(rec_paid_total, 2),
+        "residuo": round(max(rec_due_total - rec_paid_total, 0.0), 2),
+    }
     altro = {"due": 0.0, "paid": 0.0, "residuo": 0.0}
 
     def _bucket(idx):
@@ -18224,13 +18255,7 @@ async def get_rate_summary(current_user = Depends(get_current_user)):
             if p.get("status") == "refunded":
                 continue
             if p.get("recurring_plan_id"):
-                # Ricorrenti: dovuto = amount, pagato se paid
-                amt = float(p.get("amount", 0) or 0)
-                rec["due"] += amt
-                if p.get("paid"):
-                    rec["paid"] += amt
-                else:
-                    rec["residuo"] += amt
+                # Ricorrenti gestiti a parte dal piano (vedi sopra): non entrano nel waterfall
                 continue
             if p.get("paid"):
                 paid_nonrec += float(p.get("amount", 0) or 0)
@@ -18267,7 +18292,13 @@ async def get_rate_summary(current_user = Depends(get_current_user)):
 
     return {
         "rate": rate,
-        "recurring": {"due": round(rec["due"], 2), "paid": round(rec["paid"], 2), "residuo": round(rec["residuo"], 2)},
+        "recurring": {
+            "due": round(rec["due"], 2),
+            "paid": round(rec["paid"], 2),
+            "residuo": round(rec["residuo"], 2),
+            "active_count": rec_active_count,
+            "plans_due_count": len(plan_due_ids),
+        },
         "altro": {"due": round(altro["due"], 2), "paid": round(altro["paid"], 2), "residuo": round(altro["residuo"], 2)},
         "total_due": total_due,
         "total_paid": total_paid,
