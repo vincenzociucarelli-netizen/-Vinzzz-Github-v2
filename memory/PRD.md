@@ -2330,3 +2330,13 @@ Verificato E2E su dati sintetici: piano 2000, incassato 600 → due 2000 / paid 
 active_count 1. Dati di test puliti.
 Nota: il TOTALE della tabella ora include il totale dei piani ricorrenti, quindi può differire
 dalle card in alto (Dovuto/Incassato) che si basano sulle sole rate generate.
+
+## 30/11/2026 — Pagamento carta: possibilità di pagare l'INTERA quota in una volta
+Problema: un genitore che non ha pagato nulla voleva saldare l'intera quota con carta ma poteva
+pagare SOLO la "prossima rata" (nextDue). Non esisteva un pulsante per pagare tutto il residuo.
+Fix (app/parent/athlete/[id].tsx): aggiunto pulsante verde "Paga tutta la quota (€residuo) con
+Carta" nella card della prossima rata, visibile se stripeEnabled && !recurringPlan && residuo >
+importo della rata corrente. Chiama handlePayWithStripe(residuo, 'Saldo quota stagionale') →
+endpoint esistente /payments/create-checkout (nessuna modifica backend). Il webhook marca il
+pagamento e la logica cumulativa copre tutte le rate. Lo sconto è già incluso nel residuo.
+Nota: se il genitore riferisce un messaggio di errore specifico, va richiesto il testo esatto.

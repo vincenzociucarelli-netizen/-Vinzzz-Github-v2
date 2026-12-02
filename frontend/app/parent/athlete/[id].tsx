@@ -2897,6 +2897,40 @@ export default function AthleteDetail() {
                         </Text>
                       </TouchableOpacity>
                     )}
+                    {/* 🆕 30/11/2026 — Paga l'INTERA quota residua in un'unica soluzione */}
+                    {stripeEnabled && !recurringPlan && (() => {
+                      const nextDuePayable = nextDue.status === 'partial' ? (nextDue.amount - nextDue.paidAmount) : nextDue.amount;
+                      if (residuo <= nextDuePayable + 0.01) return null; // c'è solo la rata corrente da pagare
+                      const FULL_LABEL = 'Saldo quota stagionale';
+                      return (
+                        <TouchableOpacity
+                          onPress={() => handlePayWithStripe(parseFloat(residuo.toFixed(2)), FULL_LABEL)}
+                          disabled={payingRateName === FULL_LABEL}
+                          style={{
+                            marginTop: 8,
+                            backgroundColor: '#34C759',
+                            borderRadius: 8,
+                            paddingVertical: 12,
+                            paddingHorizontal: 16,
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 8,
+                            opacity: payingRateName === FULL_LABEL ? 0.7 : 1,
+                          }}
+                          data-testid="parent-pay-full-btn"
+                        >
+                          {payingRateName === FULL_LABEL ? (
+                            <ActivityIndicator size="small" color="#fff" />
+                          ) : (
+                            <Ionicons name="checkmark-done" size={18} color="#fff" />
+                          )}
+                          <Text style={{ color: '#fff', fontWeight: '700', fontSize: 14 }}>
+                            {payingRateName === FULL_LABEL ? 'Attendere…' : `Paga tutta la quota (${formatCurrency(residuo)}) con Carta`}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })()}
                     {/* 🆕 28/07/2026 — Link Pagamento Parziale (solo se residuo > 50€ e non c'è piano ricorrente) */}
                     {stripeEnabled && !recurringPlan && (() => {
                       const residual = nextDue.status === 'partial' ? (nextDue.amount - nextDue.paidAmount) : nextDue.amount;
