@@ -562,13 +562,13 @@ export default function AthleteDetail() {
   const handlePartialPayment = (fullAmount: number, description: string) => {
     if (typeof window === 'undefined') return;
     const input = window.prompt(
-      `💡 Pagamento parziale\n\nRata: ${description}\nImporto totale: € ${fullAmount.toFixed(2)}\n\nInserisci l'importo che vuoi pagare adesso (minimo € 50, max € ${fullAmount.toFixed(2)}):`,
-      String(Math.min(50, fullAmount).toFixed(2)),
+      `💡 Pagamento parziale\n\nRata: ${description}\nImporto totale: € ${fullAmount.toFixed(2)}\n\nInserisci l'importo che vuoi pagare adesso (minimo € 100, max € ${fullAmount.toFixed(2)}):`,
+      String(Math.min(100, fullAmount).toFixed(2)),
     );
     if (input === null) return;
     const partial = parseFloat(input.replace(',', '.'));
-    if (isNaN(partial) || partial < 50) {
-      window.alert('❌ L\'importo minimo per un pagamento parziale è 50 €');
+    if (isNaN(partial) || partial < 100) {
+      window.alert('❌ L\'importo minimo per un pagamento parziale è 100 €');
       return;
     }
     if (partial > fullAmount + 0.01) {
@@ -2934,7 +2934,7 @@ export default function AthleteDetail() {
                     {/* 🆕 28/07/2026 — Link Pagamento Parziale (solo se residuo > 50€ e non c'è piano ricorrente) */}
                     {stripeEnabled && !recurringPlan && (() => {
                       const residual = nextDue.status === 'partial' ? (nextDue.amount - nextDue.paidAmount) : nextDue.amount;
-                      if (residual <= 50) return null;
+                      if (residual <= 100) return null;
                       return (
                         <TouchableOpacity
                           onPress={() => handlePartialPayment(residual, nextDue.name)}
@@ -2942,7 +2942,7 @@ export default function AthleteDetail() {
                           data-testid="parent-pay-partial-btn"
                         >
                           <Text style={{ fontSize: 12, color: '#635BFF', textDecorationLine: 'underline' }}>
-                            💡 Non riesci a pagare tutto? Paga un importo parziale (min € 50)
+                            💡 Non riesci a pagare tutto? Paga un importo parziale (min € 100)
                           </Text>
                         </TouchableOpacity>
                       );

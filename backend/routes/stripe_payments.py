@@ -614,8 +614,8 @@ async def create_stripe_checkout(
     if body.partial_amount is not None and body.partial_amount > 0:
         if payment.get("recurring_plan_id"):
             raise HTTPException(status_code=400, detail="Il pagamento parziale non è consentito sulle rate di un piano ricorrente")
-        if body.partial_amount < 50:
-            raise HTTPException(status_code=400, detail="L'importo minimo per un pagamento parziale è 50 €")
+        if body.partial_amount < 100:
+            raise HTTPException(status_code=400, detail="L'importo minimo per un pagamento parziale è 100 €")
         if body.partial_amount > residual + 0.01:
             raise HTTPException(status_code=400, detail=f"L'importo richiesto (€ {body.partial_amount:.2f}) supera il residuo di € {residual:.2f}")
         charge_amount = round(body.partial_amount, 2)
