@@ -2358,3 +2358,16 @@ current_user.id) A PRESCINDERE dal ruolo, oltre a admin società e atleta stesso
 normalizzato con str(). Aggiunto logging.warning in caso di rifiuto per diagnosi.
 Verificato E2E: coach collegato come parent_id → create-checkout ritorna checkout_url (prima
 "Non autorizzato"). Dati di test puliti. Solo backend (redeploy Render).
+
+## 03/12/2026 (agg.) — Marta/GIULIA: non riusciva a pagare l'intero residuo (€570)
+Chiarito: Marta è un GENITORE autentico (role=parent), non dirigente/admin. Dalle 2 schermate
+reali il blocco NON era "Non autorizzato" ma il link "pagamento parziale" ancorato alla SINGOLA
+rata (Iscrizione - Rata 1 = €250): digitando 570 → "L'importo supera il residuo di €250".
+Fix frontend (parent/athlete/[id].tsx):
+- Il link pagamento parziale ora opera sul RESIDUO TOTALE (es. €570), non sulla rata corrente;
+  label: "Paga un importo a tua scelta (da €100 fino a €570)".
+- Se l'importo digitato == residuo totale, handlePartialPayment salda l'intera quota in un'unica
+  operazione (non blocca più rimandando al bottone normale).
+- Resta anche il pulsante verde "Paga tutta la quota (€570) con Carta".
+Nota: dist ri-esportato + expo riavviato. Richiede deploy Vercel (frontend) e Render (backend,
+per il fix auth del 03/12 su parent_id/second_parent_id).

@@ -576,7 +576,9 @@ export default function AthleteDetail() {
       return;
     }
     if (partial >= fullAmount - 0.01) {
-      window.alert('ℹ️ L\'importo coincide con il residuo — usa il bottone "Paga con Carta" normale');
+      // Importo == residuo totale → salda tutto in un'unica soluzione
+      if (!window.confirm(`Confermi il pagamento dell'intera quota residua?\n\nImporto: € ${fullAmount.toFixed(2)}`)) return;
+      handlePayWithStripe(fullAmount, description);
       return;
     }
     const residualAfter = fullAmount - partial;
@@ -2933,16 +2935,19 @@ export default function AthleteDetail() {
                     })()}
                     {/* 🆕 28/07/2026 — Link Pagamento Parziale (solo se residuo > 50€ e non c'è piano ricorrente) */}
                     {stripeEnabled && !recurringPlan && (() => {
-                      const residual = nextDue.status === 'partial' ? (nextDue.amount - nextDue.paidAmount) : nextDue.amount;
-                      if (residual <= 100) return null;
+                      // 🆕 03/12/2026 — Il pagamento "a importo libero" opera sull'INTERO
+                      // residuo (non solo sulla rata corrente): così il genitore può pagare
+                      // qualsiasi cifra da € 100 fino al saldo totale in un'unica operazione.
+                      const maxPayable = parseFloat(residuo.toFixed(2));
+                      if (maxPayable <= 100) return null;
                       return (
                         <TouchableOpacity
-                          onPress={() => handlePartialPayment(residual, nextDue.name)}
+                          onPress={() => handlePartialPayment(maxPayable, 'Quota stagionale')}
                           style={{ marginTop: 8, paddingVertical: 6, alignItems: 'center' }}
                           data-testid="parent-pay-partial-btn"
                         >
                           <Text style={{ fontSize: 12, color: '#635BFF', textDecorationLine: 'underline' }}>
-                            💡 Non riesci a pagare tutto? Paga un importo parziale (min € 100)
+                            💡 Paga un importo a tua scelta (da € 100 fino a {formatCurrency(maxPayable)})
                           </Text>
                         </TouchableOpacity>
                       );
