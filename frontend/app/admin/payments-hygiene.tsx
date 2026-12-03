@@ -88,8 +88,10 @@ export default function PaymentsHygieneScreen() {
         >
           <View style={styles.infoBox}>
             <Text style={styles.infoText}>
-              Qui trovi gli atleti che hanno la stessa rata registrata più volte. La rata da mantenere
-              è indicata con ✅; le duplicate con 🗑️ possono essere eliminate.
+              Qui trovi gli atleti con la stessa rata registrata più volte, oppure lo stesso incasso
+              presente due volte (una volta a mano e una via Stripe). Tieni un solo record per ciascun
+              incasso: ✅ = da mantenere, 🗑️ = eliminabile. Per i doppioni manuale+Stripe scegli tu
+              quale tenere.
             </Text>
           </View>
 
@@ -106,18 +108,26 @@ export default function PaymentsHygieneScreen() {
                 {!!a.team_name && <Text style={styles.teamName}>{a.team_name}</Text>}
                 {a.groups.map((g: any, gi: number) => (
                   <View key={gi} style={styles.group}>
-                    <Text style={styles.groupLabel}>{g.label} — {g.count} volte</Text>
-                    {g.records.map((r: any) => (
+                    <Text style={styles.groupLabel}>{g.label}{g.cross_method ? '' : ` — ${g.count} volte`}</Text>
+                    {g.cross_method && (
+                      <Text style={styles.crossNote}>
+                        Lo stesso incasso è registrato due volte. Elimina quello che NON vuoi tenere
+                        (così il totale pagato torna corretto).
+                      </Text>
+                    )}
+                    {g.records.map((r: any) => {
+                      const canDelete = r.suggested_delete || g.cross_method;
+                      return (
                       <View key={r.id} style={styles.recordRow}>
                         <View style={{ flex: 1 }}>
                           <Text style={styles.recordName}>
-                            {r.suggested_delete ? '🗑️ ' : '✅ '}{r.name}
+                            {g.cross_method ? '' : (r.suggested_delete ? '🗑️ ' : '✅ ')}{r.name}
                           </Text>
                           <Text style={styles.recordMeta}>
-                            {formatCurrency(r.amount)} · {r.paid ? 'Pagata' : 'Non pagata'}
+                            {formatCurrency(r.amount)}{r.method ? ` · ${r.method}` : ''} · {r.paid ? 'Pagata' : 'Non pagata'}
                           </Text>
                         </View>
-                        {r.suggested_delete ? (
+                        {canDelete ? (
                           <TouchableOpacity
                             style={[styles.delBtn, deletingId === r.id && { opacity: 0.5 }]}
                             disabled={deletingId === r.id}
@@ -136,7 +146,8 @@ export default function PaymentsHygieneScreen() {
                           </View>
                         )}
                       </View>
-                    ))}
+                      );
+                    })}
                   </View>
                 ))}
               </View>
@@ -168,6 +179,7 @@ const styles = StyleSheet.create({
   teamName: { fontSize: 12, color: '#666', marginTop: 2 },
   group: { marginTop: 10, backgroundColor: '#FAFAFA', borderRadius: 8, padding: 8 },
   groupLabel: { fontSize: 12, fontWeight: '700', color: '#C62828', marginBottom: 6 },
+  crossNote: { fontSize: 11, color: '#795548', marginBottom: 6, lineHeight: 15 },
   recordRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 6, gap: 8 },
   recordName: { fontSize: 13, color: '#333', fontWeight: '600' },
   recordMeta: { fontSize: 11, color: '#777', marginTop: 2 },

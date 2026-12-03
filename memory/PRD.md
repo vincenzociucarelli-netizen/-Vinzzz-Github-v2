@@ -2379,3 +2379,23 @@ per rata. Uniformata l'etichetta: pulsante verde ora usa description "Quota stag
 (prima "Saldo quota stagionale"); il percorso a importo libero usa già "Quota stagionale".
 Risultato: pagando tutto in una volta si ottiene un'unica ricevuta "Quota stagionale".
 Richiede deploy Vercel. Nessuna modifica backend necessaria per questo punto.
+
+## 03/12/2026 (agg.3) — Incassi Stripe: auto-riconciliazione + doppioni manuale/Stripe
+Causa dei "5 incassi non registrati": webhook Stripe non consegnato (backend Render in standby/
+timeout, o utente che chiude la pagina prima del return). Il pulsante "Riconcilia incassi" è il
+fallback manuale.
+Modifiche:
+1. routes/stripe_payments.py: estratta logica in _reconcile_society_stripe(society_id, sk) con
+   PROTEZIONE ANTI-DOPPIONE: se esiste già un pagamento MANUALE (non-stripe, senza
+   stripe_session_id) stesso atleta/importo/giorno(±1g), NON crea un secondo record ma aggancia
+   solo la session (reconciled_matched_manual=True). Usata sia dal pulsante che dallo scheduler.
+2. Nuovo scheduler auto_reconcile_scheduler (ogni 2h, avvio dopo 3min) in server start, itera le
+   società con stripe_enabled e riconcilia da solo.
+3. server.py /admin/payments/duplicates: AGGIUNTA rilevazione doppioni "cross_method" (stesso
+   atleta/importo/giorno con 1 record manuale + 1 Stripe) — prima sfuggivano perché il record
+   "Pagamento Stripe (riconciliato)" non ha "RATA N". Casi noti: FONI GABRIELE 14/09 €200,
+   BOUGHALMI NICOLAS 20/09 €200 (e forse altri tra i 5 riconciliati).
+4. frontend/app/admin/payments-hygiene.tsx: mostra metodo pagamento e, per i gruppi cross_method,
+   pulsante Elimina su ENTRAMBi i record (l'admin sceglie quale tenere) + nota esplicativa.
+I doppioni GIÀ creati vanno rimossi a mano da "Igiene dati pagamenti" (scelta admin, nessuna
+cancellazione automatica di dati reali). Richiede deploy Vercel (frontend) + Render (backend).

@@ -254,31 +254,25 @@ async def stripe_received_payments(limit: int = 100, current_user=Depends(get_cu
     return {"count": len(items), "payments": items}
 
 
-@router.post("/admin/stripe/reconcile")
-async def stripe_reconcile(limit: int = 100, current_user=Depends(get_current_user)):
-    """🆕 Riconcilia gli incassi Stripe NON registrati in app.
+async def _reconcile_society_stripe(society_id: str, sk: str, created_by: Optional[str] = None,
+                                    max_sessions: int = 500) -> dict:
+    """🆕 Riconcilia gli incassi Stripe NON registrati per una società.
 
-    Se il webhook di Stripe non viene consegnato (es. URL/secret non allineati dopo un
-    redeploy), un pagamento può risultare "Riuscito" su Stripe ma NON comparire nella
-    scheda dell'atleta. Questo endpoint scorre le Checkout Session pagate e crea/aggiorna
-    i record mancanti. È IDEMPOTENTE: ogni sessione è identificata da `stripe_session_id`,
-    quindi non genera mai doppioni.
+    Se il webhook di Stripe non viene consegnato (es. backend in standby o URL/secret non
+    allineati dopo un redeploy), un pagamento può risultare "Riuscito" su Stripe ma NON
+    comparire nella scheda dell'atleta. Scorre le Checkout Session pagate e crea/aggiorna i
+    record mancanti. È IDEMPOTENTE per `stripe_session_id`.
+
+    🛡️ Anti-doppione: se l'incasso risulta GIÀ registrato a mano (stesso atleta, stesso
+    importo, stesso giorno, metodo non-Stripe), NON crea un secondo record: aggancia solo
+    la sessione Stripe a quel record esistente, così non si generano doppioni.
     """
-    if current_user.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Solo admin")
-    society_id = current_user.get("society_id")
-    settings = await _get_society_stripe_settings(society_id)
-    sk = settings["stripe_secret_key"]
-
-    # Scorri fino a ~500 sessioni recenti (auto-paginazione) così da coprire anche
-    # incassi non recentissimi (es. di settimane prima), non solo le ultime 100.
-    MAX_SESSIONS = 500
     collected = []
     try:
         it = stripe.checkout.Session.list(api_key=sk, limit=100).auto_paging_iter()
         for s in it:
             collected.append(s)
-            if len(collected) >= MAX_SESSIONS:
+            if len(collected) >= max_sessions:
                 break
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Errore Stripe: {e}")
@@ -286,10 +280,12 @@ async def stripe_reconcile(limit: int = 100, current_user=Depends(get_current_us
     reconciled = []
     already = 0
     skipped = 0
+    matched_manual = 0
 
     for sess in collected:
         try:
-            if getattr(sess, "payment_status", None) != "paid" and (sess.get("payment_status") if isinstance(sess, dict) else None) != "paid":
+            ps = getattr(sess, "payment_status", None) or (sess.get("payment_status") if isinstance(sess, dict) else None)
+            if ps != "paid":
                 skipped += 1
                 continue
             meta = (sess.get("metadata") if isinstance(sess, dict) else sess.metadata) or {}
@@ -331,13 +327,12 @@ async def stripe_reconcile(limit: int = 100, current_user=Depends(get_current_us
                             if athlete else athlete_id)
             description = (pend.get("description") if pend else None) or "Pagamento Stripe (riconciliato)"
 
-            try:
-                receipt_number = await get_next_receipt_number(db, society_id)
-            except Exception:
-                receipt_number = None
-
             if pend and not pend.get("paid"):
-                # Completa la rata PENDING esistente
+                # Completa la rata PENDING esistente (caso tipico: webhook perso)
+                try:
+                    receipt_number = await get_next_receipt_number(db, society_id)
+                except Exception:
+                    receipt_number = None
                 set_updates = {
                     "paid": True,
                     "paid_amount": amount if amount > 0 else float(pend.get("amount", 0) or 0),
@@ -357,33 +352,65 @@ async def stripe_reconcile(limit: int = 100, current_user=Depends(get_current_us
                     "description": pend.get("description") or description,
                 })
             else:
-                # Crea un nuovo record pagato (rata inesistente o già pagata da altra sessione)
-                import uuid as _uuid
-                new_doc = {
-                    "id": _uuid.uuid4().hex,
+                # 🛡️ Anti-doppione verso pagamenti MANUALI: stesso atleta, stesso importo,
+                # stesso giorno (±1g), metodo NON-Stripe e senza sessione agganciata.
+                day_start = paid_dt.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=1)
+                day_end = paid_dt.replace(hour=23, minute=59, second=59, microsecond=0) + timedelta(days=1)
+                dup = await db.payments.find_one({
                     "athlete_id": athlete_id,
-                    "society_id": society_id,
-                    "amount": amount,
-                    "description": description,
                     "paid": True,
-                    "paid_amount": amount,
-                    "paid_date": paid_dt,
-                    "payment_method": "stripe",
-                    "is_cash": False,
-                    "receipt_number": receipt_number,
-                    "registration_date": paid_dt,
-                    "created_at": datetime.now(timezone.utc),
-                    "created_by": current_user.get("id"),
-                    "stripe_session_id": sid,
-                    "stripe_payment_intent": payment_intent,
-                }
-                await db.payments.insert_one(new_doc)
-                reconciled.append({
-                    "action": "creato_pagamento",
-                    "athlete_id": athlete_id, "athlete_name": athlete_name,
-                    "amount": amount, "date": _format_receipt_datetime(paid_dt),
-                    "description": description,
+                    "amount": {"$gte": amount - 0.01, "$lte": amount + 0.01},
+                    "payment_method": {"$nin": ["stripe", "stripe_pending"]},
+                    "$or": [
+                        {"stripe_session_id": {"$exists": False}},
+                        {"stripe_session_id": None},
+                        {"stripe_session_id": ""},
+                    ],
+                    "paid_date": {"$gte": day_start, "$lte": day_end},
                 })
+                if dup:
+                    # Stesso incasso già registrato a mano → NON duplicare, aggancia la sessione
+                    await db.payments.update_one(
+                        {"id": dup["id"]},
+                        {"$set": {
+                            "stripe_session_id": sid,
+                            "stripe_payment_intent": payment_intent,
+                            "reconciled_matched_manual": True,
+                        }},
+                    )
+                    matched_manual += 1
+                    logger.info(f"[stripe reconcile] match pagamento manuale (no doppione): atleta={athlete_name} importo={amount}")
+                else:
+                    try:
+                        receipt_number = await get_next_receipt_number(db, society_id)
+                    except Exception:
+                        receipt_number = None
+                    import uuid as _uuid
+                    new_doc = {
+                        "id": _uuid.uuid4().hex,
+                        "athlete_id": athlete_id,
+                        "society_id": society_id,
+                        "amount": amount,
+                        "description": description,
+                        "paid": True,
+                        "paid_amount": amount,
+                        "paid_date": paid_dt,
+                        "payment_method": "stripe",
+                        "is_cash": False,
+                        "receipt_number": receipt_number,
+                        "registration_date": paid_dt,
+                        "created_at": datetime.now(timezone.utc),
+                        "created_by": created_by,
+                        "stripe_session_id": sid,
+                        "stripe_payment_intent": payment_intent,
+                    }
+                    await db.payments.insert_one(new_doc)
+                    reconciled.append({
+                        "action": "creato_pagamento",
+                        "athlete_id": athlete_id, "athlete_name": athlete_name,
+                        "amount": amount, "date": _format_receipt_datetime(paid_dt),
+                        "description": description,
+                    })
 
             # Allinea il log tentativo
             try:
@@ -401,9 +428,21 @@ async def stripe_reconcile(limit: int = 100, current_user=Depends(get_current_us
         "ok": True,
         "reconciled_count": len(reconciled),
         "already_recorded": already,
+        "matched_manual": matched_manual,
         "skipped": skipped,
         "reconciled": reconciled,
     }
+
+
+@router.post("/admin/stripe/reconcile")
+async def stripe_reconcile(limit: int = 100, current_user=Depends(get_current_user)):
+    """🆕 Riconcilia gli incassi Stripe NON registrati in app (azione manuale admin)."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Solo admin")
+    society_id = current_user.get("society_id")
+    settings = await _get_society_stripe_settings(society_id)
+    sk = settings["stripe_secret_key"]
+    return await _reconcile_society_stripe(society_id, sk, created_by=current_user.get("id"))
 
 
 
@@ -1416,3 +1455,36 @@ async def admin_trigger_partial_reminders(current_user=Depends(get_current_user)
     if current_user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Solo admin")
     return await process_partial_payment_reminders()
+
+
+async def auto_reconcile_scheduler():
+    """🆕 03/12/2026 — Riconciliazione automatica incassi Stripe ogni 2 ore.
+
+    Per ogni società con Stripe abilitato, recupera da Stripe gli incassi non ancora
+    registrati e li inserisce nelle schede atleti (con protezione anti-doppione verso i
+    pagamenti registrati a mano). Così gli incassi persi dal webhook si recuperano da soli,
+    senza che l'admin debba premere 'Riconcilia incassi'.
+    """
+    import asyncio as _asyncio
+    await _asyncio.sleep(180)  # attesa 3min dopo startup
+    while True:
+        try:
+            societies = await db.settings.find({"type": "stripe", "stripe_enabled": True}).to_list(1000)
+            total = 0
+            matched = 0
+            for s in societies:
+                sid = s.get("society_id")
+                sk = s.get("stripe_secret_key")
+                if not sid or not sk:
+                    continue
+                try:
+                    res = await _reconcile_society_stripe(sid, sk, created_by="auto-reconcile")
+                    total += res.get("reconciled_count", 0)
+                    matched += res.get("matched_manual", 0)
+                except Exception as _e:
+                    logger.exception(f"[auto reconcile] società {sid} fallita: {_e}")
+            if total or matched:
+                logger.info(f"[auto reconcile] tick: registrati={total} match_manuali={matched} società={len(societies)}")
+        except Exception as e:
+            logger.exception(f"[auto reconcile scheduler] error: {e}")
+        await _asyncio.sleep(2 * 3600)  # ogni 2 ore

@@ -18142,6 +18142,63 @@ async def get_payment_duplicates(current_user = Depends(get_current_user)):
                 "records": records,
             })
 
+        # 🆕 03/12/2026 — Doppioni "cross-method": stesso importo, stesso giorno, con
+        # un record Stripe (riconciliato) + uno registrato a mano. Il raggruppamento per
+        # numero rata non li cattura (il record Stripe non ha "RATA N"), quindi li rileviamo
+        # per (importo, giorno). Tipico quando il webhook è saltato, l'admin ha registrato a
+        # mano, e poi la riconciliazione ha creato il secondo record.
+        def _pay_day(p):
+            d = p.get("paid_date") or p.get("registration_date") or p.get("created_at")
+            if isinstance(d, datetime):
+                return d.date().isoformat()
+            if isinstance(d, str):
+                return d[:10]
+            return None
+
+        def _is_stripe(x):
+            return (x.get("payment_method") == "stripe") or bool(x.get("stripe_session_id"))
+
+        cross_map = {}
+        for p in payments:
+            if p.get("recurring_plan_id"):
+                continue
+            if not (p.get("paid") or p.get("paid_date")):
+                continue
+            amt = round(float(p.get("amount") or 0), 2)
+            if amt <= 0:
+                continue
+            day = _pay_day(p)
+            if not day:
+                continue
+            cross_map.setdefault((amt, day), []).append(p)
+
+        for (amt, day), plist in cross_map.items():
+            if len(plist) < 2:
+                continue
+            if not (any(_is_stripe(p) for p in plist) and any(not _is_stripe(p) for p in plist)):
+                continue
+            records = []
+            for p in sorted(plist, key=lambda x: 0 if _is_stripe(x) else 1):
+                records.append({
+                    "id": p.get("id", ""),
+                    "name": p.get("installment_name") or p.get("description") or "Pagamento",
+                    "amount": p.get("amount", 0),
+                    "paid": bool(p.get("paid")),
+                    "paid_amount": p.get("paid_amount", 0) or 0,
+                    "method": "Stripe (carta)" if _is_stripe(p) else (p.get("payment_method") or "manuale"),
+                    "suggested_delete": False,
+                })
+            try:
+                d_label = datetime.fromisoformat(day).strftime("%d/%m/%Y")
+            except Exception:
+                d_label = day
+            dup_groups.append({
+                "cross_method": True,
+                "label": f"Stesso incasso del {d_label} — € {amt:.2f} (manuale + Stripe)",
+                "count": len(plist),
+                "records": records,
+            })
+
         if dup_groups:
             result.append({
                 "athlete_id": a["id"],
@@ -45886,6 +45943,14 @@ async def start_certificate_scheduler():
         logger.info("Partial payment reminders scheduler started (daily).")
     except Exception as e:
         logger.exception(f"Failed to start partial reminders scheduler: {e}")
+
+    # 🆕 03/12/2026 — Riconciliazione automatica incassi Stripe (ogni 2 ore)
+    try:
+        from routes.stripe_payments import auto_reconcile_scheduler
+        _asyncio.create_task(auto_reconcile_scheduler())
+        logger.info("Stripe auto-reconcile scheduler started (every 2h).")
+    except Exception as e:
+        logger.exception(f"Failed to start auto-reconcile scheduler: {e}")
 
 
 @app.on_event("startup")
