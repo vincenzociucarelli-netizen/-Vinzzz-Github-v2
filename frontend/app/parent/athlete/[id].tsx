@@ -2903,7 +2903,7 @@ export default function AthleteDetail() {
                     {stripeEnabled && !recurringPlan && (() => {
                       const nextDuePayable = nextDue.status === 'partial' ? (nextDue.amount - nextDue.paidAmount) : nextDue.amount;
                       if (residuo <= nextDuePayable + 0.01) return null; // c'è solo la rata corrente da pagare
-                      const FULL_LABEL = 'Saldo quota stagionale';
+                      const FULL_LABEL = 'Quota stagionale';
                       return (
                         <TouchableOpacity
                           onPress={() => handlePayWithStripe(parseFloat(residuo.toFixed(2)), FULL_LABEL)}

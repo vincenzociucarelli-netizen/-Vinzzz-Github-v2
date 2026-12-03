@@ -2371,3 +2371,11 @@ Fix frontend (parent/athlete/[id].tsx):
 - Resta anche il pulsante verde "Paga tutta la quota (€570) con Carta".
 Nota: dist ri-esportato + expo riavviato. Richiede deploy Vercel (frontend) e Render (backend,
 per il fix auth del 03/12 su parent_id/second_parent_id).
+
+## 03/12/2026 (agg.2) — Ricevuta unica "Quota stagionale" per saldo totale
+Verificato: il saldo totale (pulsante verde o importo libero == residuo) crea UN SOLO record
+pagamento → UN SOLO scontrino (Nexi-style, descrizione = payment.description). Nessuno split
+per rata. Uniformata l'etichetta: pulsante verde ora usa description "Quota stagionale"
+(prima "Saldo quota stagionale"); il percorso a importo libero usa già "Quota stagionale".
+Risultato: pagando tutto in una volta si ottiene un'unica ricevuta "Quota stagionale".
+Richiede deploy Vercel. Nessuna modifica backend necessaria per questo punto.
