@@ -430,20 +430,22 @@ async def _get_payment_context(payment_id: str, current_user: dict, allow_paid: 
     if not society_id:
         raise HTTPException(status_code=400, detail="Atleta senza società")
 
-    # Autorizzazione: admin della società, o genitore collegato
+    # Autorizzazione: admin della società, genitore collegato (qualsiasi ruolo), o l'atleta stesso
     role = current_user.get("role")
+    uid = str(current_user.get("id") or "")
+    pid = str(athlete.get("parent_id") or "")
+    spid = str(athlete.get("second_parent_id") or "")
     is_authorized = False
     if role == "admin" and current_user.get("society_id") == society_id:
         is_authorized = True
-    elif role == "parent":
-        if current_user["id"] in [athlete.get("parent_id"), athlete.get("second_parent_id")]:
-            is_authorized = True
-    elif role == "athlete":
-        # Atleta maggiorenne può pagare la propria rata
-        if athlete.get("id") == current_user.get("id") or current_user.get("fiscal_code") == athlete.get("fiscal_code"):
-            is_authorized = True
+    elif uid and uid in (pid, spid):
+        is_authorized = True
+    elif uid and (athlete.get("id") == uid or current_user.get("athlete_id") == athlete.get("id")
+                  or (current_user.get("fiscal_code") and current_user.get("fiscal_code") == athlete.get("fiscal_code"))):
+        is_authorized = True
 
     if not is_authorized:
+        logging.warning(f"pay-rata NON AUTORIZZATO uid={uid} role={role} parent_id={pid} second={spid} athlete={athlete.get('id')}")
         raise HTTPException(status_code=403, detail="Non autorizzato a pagare questa rata")
 
     settings = await _get_society_stripe_settings(society_id)
@@ -484,15 +486,21 @@ async def create_pending_payment_and_checkout(
 
     role = current_user.get("role")
     is_authorized = False
+    uid = str(current_user.get("id") or "")
+    pid = str(athlete.get("parent_id") or "")
+    spid = str(athlete.get("second_parent_id") or "")
+    # Admin della società
     if role == "admin" and current_user.get("society_id") == athlete.get("society_id"):
         is_authorized = True
-    elif role == "parent":
-        if current_user["id"] in [athlete.get("parent_id"), athlete.get("second_parent_id")]:
-            is_authorized = True
-    elif role == "athlete":
-        if current_user.get("fiscal_code") == athlete.get("fiscal_code"):
-            is_authorized = True
+    # Genitore COLLEGATO (a prescindere dal ruolo: può essere anche dirigente/coach)
+    elif uid and uid in (pid, spid):
+        is_authorized = True
+    # Atleta stesso
+    elif uid and (uid == str(athlete.get("id") or "") or current_user.get("athlete_id") == athlete.get("id")
+                  or (current_user.get("fiscal_code") and current_user.get("fiscal_code") == athlete.get("fiscal_code"))):
+        is_authorized = True
     if not is_authorized:
+        logging.warning(f"create-checkout NON AUTORIZZATO uid={uid} role={role} parent_id={pid} second={spid} athlete={athlete.get('id')}")
         raise HTTPException(status_code=403, detail="Non autorizzato")
 
     settings = await _get_society_stripe_settings(athlete["society_id"])

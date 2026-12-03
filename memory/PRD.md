@@ -2347,3 +2347,14 @@ Incongruenza: ANGELUCCI SOFIA (is_withdrawn=True / "Ritirato") compariva nel pop
 (server.py get_expiring_certificates) ora filtra {"is_withdrawn": {"$ne": True}} nella query
 atleti (gli altri endpoint 14950/17758 già lo facevano). Verificato E2E: atleta marcato
 ritirato scompare dalla lista (3→2) e ripristinato. Nessuna modifica frontend.
+
+## 03/12/2026 — Pagamento carta "Non autorizzato" per genitore collegato con ruolo non-parent
+Causa: GET /payments/{id} e GET /athletes/{id} NON bloccano utenti con ruolo diverso da
+parent/athlete (nessun else) → un genitore collegato ma con ruolo coach/dirigente poteva VEDERE
+i pagamenti. Invece /payments/create-checkout e /payments/{id}/checkout autorizzavano SOLO
+role in (admin/parent/athlete) → "Non autorizzato" al pagamento.
+Fix (routes/stripe_payments.py): autorizzazione basata sul LEGAME (parent_id/second_parent_id ==
+current_user.id) A PRESCINDERE dal ruolo, oltre a admin società e atleta stesso; confronto
+normalizzato con str(). Aggiunto logging.warning in caso di rifiuto per diagnosi.
+Verificato E2E: coach collegato come parent_id → create-checkout ritorna checkout_url (prima
+"Non autorizzato"). Dati di test puliti. Solo backend (redeploy Render).
