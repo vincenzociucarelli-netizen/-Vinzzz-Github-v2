@@ -2340,3 +2340,10 @@ importo della rata corrente. Chiama handlePayWithStripe(residuo, 'Saldo quota st
 endpoint esistente /payments/create-checkout (nessuna modifica backend). Il webhook marca il
 pagamento e la logica cumulativa copre tutte le rate. Lo sconto è già incluso nel residuo.
 Nota: se il genitore riferisce un messaggio di errore specifico, va richiesto il testo esatto.
+
+## 30/11/2026 — Certificati in scadenza: escludere atleti RITIRATI
+Incongruenza: ANGELUCCI SOFIA (is_withdrawn=True / "Ritirato") compariva nel popup admin
+"Certificati in Scadenza" con pulsante Sollecita. Fix: GET /certificates/expiring
+(server.py get_expiring_certificates) ora filtra {"is_withdrawn": {"$ne": True}} nella query
+atleti (gli altri endpoint 14950/17758 già lo facevano). Verificato E2E: atleta marcato
+ritirato scompare dalla lista (3→2) e ripristinato. Nessuna modifica frontend.
