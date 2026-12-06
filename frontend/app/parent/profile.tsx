@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import SocietyBranding from '../../src/components/SocietyBranding';
+import PushNotificationToggle from '../../src/components/PushNotificationToggle';
 import {
   View,
   Text,
@@ -382,6 +383,7 @@ export default function ParentProfile() {
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
           keyboardShouldPersistTaps="handled"
         >
+          <PushNotificationToggle />
           {/* Edit/Save Buttons */}
           <View style={styles.actionButtons}>
             {editing ? (

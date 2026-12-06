@@ -2399,3 +2399,27 @@ Modifiche:
    pulsante Elimina su ENTRAMBi i record (l'admin sceglie quale tenere) + nota esplicativa.
 I doppioni GIÀ creati vanno rimossi a mano da "Igiene dati pagamenti" (scelta admin, nessuna
 cancellazione automatica di dati reali). Richiede deploy Vercel (frontend) + Render (backend).
+
+## 03/12/2026 (agg.4) — Notifiche Web (Web Push) per la web-app
+RegistraTEAM è solo web-app (Vercel) → push native Emergent/Firebase NON applicabili. Implementato
+Web Push self-hosted con chiavi VAPID (pywebpush), senza vendor/costi di servizio.
+Eventi scelti dall'utente: gara giorno prima (squadre seguite), rata in scadenza (≤3gg),
+certificato medico in scadenza (≤15gg).
+Backend:
+- push_service.py: get_or_create_vapid (chiavi generate 1 volta in db.settings type=webpush),
+  send_web_push_to_users (rimuove sub scadute 404/410).
+- server.py endpoints: GET /api/push/vapid-public-key, POST /api/push/subscribe,
+  /push/unsubscribe, /push/test. Collezione db.push_subscriptions (per endpoint+user).
+- Hook push nel promemoria gara (_send_match_reminder_email, oltre all'email).
+- check_payment_certificate_push() + push_reminders_scheduler (ogni 12h, avvio +180s):
+  rate non pagate con due_date in [oggi, +3g] → push genitori; certificati medici expiry in
+  [oggi, +15g] (esclusi ritirati) → push genitori. Idempotenza via db.push_log (key univoca).
+  requirements.txt aggiornato (pywebpush 2.5.0, py-vapid, http-ece; cryptography→51.0.1).
+Frontend:
+- public/sw.js (service worker push + notificationclick) → copiato in dist root da expo export.
+- src/utils/webpush.ts (register SW, permesso, subscribe/unsubscribe, test).
+- src/components/PushNotificationToggle.tsx (solo web; stati: unsupported/denied/off/subscribed).
+  Inserito in app/parent/profile.tsx e app/admin/notifications.tsx.
+LIMITI: iPhone solo come PWA (iOS 16.4+); Android/PC ok. Verifica completa SOLO sul sito
+deployato HTTPS (Vercel): nell'anteprima headless non c'è push service reale.
+Richiede deploy Vercel (frontend) + Render (backend).

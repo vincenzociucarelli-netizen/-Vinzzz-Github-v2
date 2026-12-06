@@ -5328,6 +5328,7 @@ async def update_me(data: UserProfileUpdate, current_user = Depends(get_current_
 
 # Email service - uses Brevo with SendGrid fallback
 from email_service import send_transactional_email, send_email_with_pdf
+from push_service import get_or_create_vapid, send_web_push_to_users
 
 SENDER_EMAIL = os.environ.get("SENDGRID_FROM_EMAIL", "info@pallavoloperugia.it")
 
@@ -18055,7 +18056,56 @@ async def create_manual_payment(payment_data: PaymentCreate, current_user = Depe
     
     return payment
 
-@api_router.delete("/payments/{payment_id}")
+# ============================================================
+# 🆕 03/12/2026 — Notifiche Web (Web Push) — endpoint
+# ============================================================
+@api_router.get("/push/vapid-public-key")
+async def push_vapid_public_key():
+    """Chiave pubblica VAPID per il browser (applicationServerKey)."""
+    v = await get_or_create_vapid(db)
+    return {"publicKey": v["public_key"]}
+
+
+@api_router.post("/push/subscribe")
+async def push_subscribe(payload: dict = Body(...), current_user=Depends(get_current_user)):
+    """Salva/aggiorna la subscription push del dispositivo per l'utente corrente."""
+    sub = payload.get("subscription")
+    if not sub or not sub.get("endpoint"):
+        raise HTTPException(status_code=400, detail="Subscription non valida")
+    await db.push_subscriptions.update_one(
+        {"endpoint": sub["endpoint"]},
+        {"$set": {
+            "endpoint": sub["endpoint"],
+            "subscription": sub,
+            "user_id": current_user["id"],
+            "society_id": current_user.get("society_id"),
+            "role": current_user.get("role"),
+            "updated_at": datetime.now(timezone.utc),
+        }},
+        upsert=True,
+    )
+    return {"ok": True}
+
+
+@api_router.post("/push/unsubscribe")
+async def push_unsubscribe(payload: dict = Body(...), current_user=Depends(get_current_user)):
+    endpoint = payload.get("endpoint")
+    if endpoint:
+        await db.push_subscriptions.delete_one({"endpoint": endpoint, "user_id": current_user["id"]})
+    return {"ok": True}
+
+
+@api_router.post("/push/test")
+async def push_test(current_user=Depends(get_current_user)):
+    """Invia una notifica di prova all'utente corrente."""
+    n = await send_web_push_to_users(
+        db, [current_user["id"]],
+        "RegistraTEAM",
+        "🔔 Notifiche attive! Riceverai qui gli avvisi importanti.",
+        url="/",
+    )
+    return {"ok": True, "sent": n}
+
 async def delete_payment(payment_id: str, current_user = Depends(get_current_user)):
     """Delete a payment record (admin only)"""
     if current_user["role"] != UserRole.ADMIN:
@@ -45710,6 +45760,18 @@ async def _send_match_reminder_email(rem: dict) -> None:
     )
     await send_society_email(society, to_email, f"Promemoria gara di domani: {vs}", html)
 
+    # 🆕 03/12/2026 — Notifica web (oltre all'email) per chi segue la gara/squadra
+    try:
+        await send_web_push_to_users(
+            db, [rem.get("user_id")],
+            "Gara di domani ⚽",
+            (f"{vs}" + (f" — {date_str}" if date_str else "")),
+            url="/matches",
+            tag=f"match:{rem.get('match_id')}",
+        )
+    except Exception as _e:
+        logger.warning(f"match push failed for {rem.get('id')}: {_e}")
+
 
 async def check_match_email_reminders() -> None:
     """Invia l'email ~24h prima per le gare marcate 'interessato'. Idempotente:
@@ -45758,6 +45820,121 @@ async def match_reminder_scheduler():
         except Exception as e:
             logger.error(f"match_reminder_scheduler error: {e}")
         await _asyncio.sleep(1800)  # ogni 30 minuti
+
+
+def _parse_any_date(v):
+    """Normalizza una data (datetime o stringa ISO/gg-mm) a datetime naive, o None."""
+    if v is None:
+        return None
+    if isinstance(v, datetime):
+        return v.replace(tzinfo=None)
+    if isinstance(v, str):
+        s = v.strip()
+        if not s:
+            return None
+        try:
+            return datetime.fromisoformat(s.replace("Z", "+00:00")).replace(tzinfo=None)
+        except Exception:
+            try:
+                return datetime.strptime(s[:10], "%Y-%m-%d")
+            except Exception:
+                return None
+    return None
+
+
+async def _push_once(key: str) -> bool:
+    """Idempotenza: ritorna True se la notifica per 'key' non è mai stata inviata."""
+    now = datetime.now(timezone.utc)
+    res = await db.push_log.update_one(
+        {"key": key},
+        {"$setOnInsert": {"key": key, "created_at": now}},
+        upsert=True,
+    )
+    return res.upserted_id is not None
+
+
+async def check_payment_certificate_push() -> None:
+    """🆕 03/12/2026 — Notifiche web per rate in scadenza (≤3gg) e certificati medici
+    in scadenza (≤15gg). Invia ai genitori collegati. Idempotente (una notifica per scadenza)."""
+    now = datetime.now(timezone.utc)
+    today = now.replace(tzinfo=None)
+
+    # --- RATE IN SCADENZA (entro 3 giorni, non pagate) ---
+    try:
+        q = {
+            "paid": {"$ne": True},
+            "superseded_by_plan_id": {"$exists": False},
+            "due_date": {"$ne": None},
+        }
+        async for p in db.payments.find(q):
+            due = _parse_any_date(p.get("due_date"))
+            if not due:
+                continue
+            days = (due.date() - today.date()).days
+            if days < 0 or days > 3:
+                continue
+            athlete = await db.athletes.find_one({"id": p.get("athlete_id")})
+            if not athlete or athlete.get("is_withdrawn"):
+                continue
+            parents = [athlete.get("parent_id"), athlete.get("second_parent_id")]
+            if not any(parents):
+                continue
+            key = f"pay:{p.get('id')}:{due.date().isoformat()}"
+            if not await _push_once(key):
+                continue
+            name = f"{athlete.get('first_name','')} {athlete.get('last_name','')}".strip()
+            amt = p.get("amount", 0) or 0
+            when = "oggi" if days == 0 else ("domani" if days == 1 else f"tra {days} giorni")
+            await send_web_push_to_users(
+                db, parents,
+                "Rata in scadenza 💶",
+                f"{name}: {p.get('description') or 'Rata'} di € {float(amt):.2f} in scadenza {when}.",
+                url=f"/parent/athlete/{athlete.get('id')}",
+                tag=f"pay:{p.get('id')}",
+            )
+    except Exception as e:
+        logger.error(f"payment push check error: {e}")
+
+    # --- CERTIFICATI MEDICI IN SCADENZA (entro 15 giorni) ---
+    try:
+        q = {"is_withdrawn": {"$ne": True}, "medical_certificate_expiry": {"$ne": None}}
+        async for a in db.athletes.find(q):
+            exp = _parse_any_date(a.get("medical_certificate_expiry"))
+            if not exp:
+                continue
+            days = (exp.date() - today.date()).days
+            if days < 0 or days > 15:
+                continue
+            parents = [a.get("parent_id"), a.get("second_parent_id")]
+            if not any(parents):
+                continue
+            key = f"cert:{a.get('id')}:{exp.date().isoformat()}"
+            if not await _push_once(key):
+                continue
+            name = f"{a.get('first_name','')} {a.get('last_name','')}".strip()
+            when = "oggi" if days == 0 else ("domani" if days == 1 else f"tra {days} giorni")
+            await send_web_push_to_users(
+                db, parents,
+                "Certificato medico in scadenza 🩺",
+                f"Il certificato medico di {name} scade {when}. Ricordati di rinnovarlo.",
+                url=f"/parent/athlete/{a.get('id')}",
+                tag=f"cert:{a.get('id')}",
+            )
+    except Exception as e:
+        logger.error(f"certificate push check error: {e}")
+
+
+async def push_reminders_scheduler():
+    """Controlla rate/certificati in scadenza una volta al giorno (primo giro 180s dopo l'avvio)."""
+    import asyncio as _asyncio
+    await _asyncio.sleep(180)
+    while True:
+        try:
+            await check_payment_certificate_push()
+        except Exception as e:
+            logger.error(f"push_reminders_scheduler error: {e}")
+        await _asyncio.sleep(12 * 3600)  # ogni 12 ore
+
 
 
 
@@ -45951,6 +46128,13 @@ async def start_certificate_scheduler():
         logger.info("Stripe auto-reconcile scheduler started (every 2h).")
     except Exception as e:
         logger.exception(f"Failed to start auto-reconcile scheduler: {e}")
+
+    # 🆕 03/12/2026 — Notifiche web rate/certificati in scadenza (ogni 12h)
+    try:
+        _asyncio.create_task(push_reminders_scheduler())
+        logger.info("Web push reminders scheduler started (every 12h).")
+    except Exception as e:
+        logger.exception(f"Failed to start push reminders scheduler: {e}")
 
 
 @app.on_event("startup")

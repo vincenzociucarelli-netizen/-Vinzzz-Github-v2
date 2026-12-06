@@ -14,6 +14,7 @@ import {
 import { useRouter } from 'expo-router';
 import api from '../../src/services/api';
 import { Ionicons } from '../../src/components/Icon';
+import PushNotificationToggle from '../../src/components/PushNotificationToggle';
 
 interface Notification {
   id: string;
@@ -368,6 +369,7 @@ export default function AdminNotifications() {
         style={styles.content}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       >
+        <PushNotificationToggle />
         {groupedNotifications.length === 0 ? (
           <View style={styles.emptyContainer}>
             <Ionicons name={searchQuery ? 'search' : 'notifications-off-outline'} size={64} color="#ccc" />
