@@ -508,6 +508,9 @@ class User(BaseModel):
     qualification: Optional[str] = None  # For dirigenti - qualifica principale (legacy, kept for backward compatibility)
     qualification2: Optional[str] = None  # For dirigenti - seconda qualifica (legacy)
     qualifications: Optional[List[str]] = None  # For dirigenti - array di tutte le qualifiche/incarichi
+    # 🆕 03/12/2026 — Titolo di studio (genitori e atleti maggiorenni)
+    titolo_studio: Optional[str] = None  # es. "Laurea in Scienze Motorie", "Diploma ISEF", ...
+    titolo_studio_dettaglio: Optional[str] = None  # dettaglio per "Altra laurea"/"Altro" (es. Giurisprudenza)
     
     # Coach specific fields - Dati Anagrafici
     first_name: Optional[str] = None
@@ -1012,6 +1015,9 @@ class Athlete(BaseModel):
     place_of_birth: Optional[str] = None  # Alias for birth_place
     province_of_birth: Optional[str] = None  # Provincia di nascita (alias)
     country_of_birth: Optional[str] = None  # Stato di nascita (default: Italia)
+    # 🆕 03/12/2026 — Titolo di studio (atleti maggiorenni)
+    titolo_studio: Optional[str] = None  # es. "Laurea in Scienze Motorie", "Diploma ISEF", ...
+    titolo_studio_dettaglio: Optional[str] = None  # dettaglio per "Altra laurea"/"Altro"
     gender: Optional[str] = None  # M or F - for Codice Fiscale calculation
     is_minor: bool = False  # Default to adult
     fiscal_code: Optional[str] = None  # Codice fiscale atleta
@@ -1207,6 +1213,9 @@ class AthleteUpdate(BaseModel):
     privacy_accepted: Optional[bool] = None
     privacy_accepted_date: Optional[str] = None
     image_consent: Optional[bool] = None
+    # 🆕 03/12/2026 — Titolo di studio (atleti maggiorenni)
+    titolo_studio: Optional[str] = None
+    titolo_studio_dettaglio: Optional[str] = None
     team_id: Optional[str] = None
     team_id_2: Optional[str] = None  # Seconda squadra (opzionale, legacy)
     team_ids: Optional[List[str]] = None  # 🆕 08/07/2026 — Array dinamico squadre (canonical). Se presente, sovrascrive team_id/team_id_2.
@@ -5123,6 +5132,9 @@ class UserProfileUpdate(BaseModel):
     profile_photo_artistic: Optional[str] = None
     # Privacy consent (for adult users: athletes, coaches, directors)
     privacy_accepted: Optional[bool] = None
+    # 🆕 03/12/2026 — Titolo di studio
+    titolo_studio: Optional[str] = None
+    titolo_studio_dettaglio: Optional[str] = None
 
 @api_router.patch("/auth/me")
 async def update_me(data: UserProfileUpdate, current_user = Depends(get_current_user)):
@@ -5164,6 +5176,11 @@ async def update_me(data: UserProfileUpdate, current_user = Depends(get_current_
         update_dict["province"] = data.province
     if data.phone is not None:
         update_dict["phone"] = data.phone
+    # 🆕 03/12/2026 — Titolo di studio
+    if data.titolo_studio is not None:
+        update_dict["titolo_studio"] = data.titolo_studio
+    if data.titolo_studio_dettaglio is not None:
+        update_dict["titolo_studio_dettaglio"] = data.titolo_studio_dettaglio
     if data.coach_license_number is not None:
         update_dict["coach_license_number"] = data.coach_license_number
     if data.coach_license_level is not None:
@@ -7590,6 +7607,9 @@ async def get_user_detail(user_id: str, current_user = Depends(get_current_user)
         "fiscal_code": user.get("fiscal_code"),
         "coach_license_number": user.get("coach_license_number"),
         "coach_license_level": user.get("coach_license_level"),
+        # 🆕 03/12/2026 — Titolo di studio
+        "titolo_studio": user.get("titolo_studio"),
+        "titolo_studio_dettaglio": user.get("titolo_studio_dettaglio"),
         # Qualification (for dirigenti)
         "qualification": user.get("qualification"),
         "qualifications": user.get("qualifications", []),
@@ -14189,6 +14209,11 @@ async def update_athlete(athlete_id: str, update_data: AthleteUpdate, current_us
         update_dict["birth_province"] = update_data.birth_province
     if update_data.country_of_birth is not None:
         update_dict["country_of_birth"] = update_data.country_of_birth
+    # 🆕 03/12/2026 — Titolo di studio (atleti maggiorenni)
+    if update_data.titolo_studio is not None:
+        update_dict["titolo_studio"] = update_data.titolo_studio
+    if update_data.titolo_studio_dettaglio is not None:
+        update_dict["titolo_studio_dettaglio"] = update_data.titolo_studio_dettaglio
     if update_data.gender is not None:
         update_dict["gender"] = update_data.gender.upper()  # Store as uppercase M/F
     if update_data.fiscal_code is not None:
@@ -18105,6 +18130,48 @@ async def push_test(current_user=Depends(get_current_user)):
         url="/",
     )
     return {"ok": True, "sent": n}
+
+
+@api_router.get("/admin/qualified-education")
+async def admin_qualified_education(current_user=Depends(get_current_user)):
+    """🆕 03/12/2026 — Elenco di genitori e atleti maggiorenni con
+    Laurea in Scienze Motorie o Diploma ISEF (utili come allenatori/istruttori)."""
+    if current_user.get("role") not in ("admin", "coordinatore"):
+        raise HTTPException(status_code=403, detail="Solo admin")
+    society_id = current_user.get("society_id")
+    QUALIFIED = ["Diploma ISEF", "Laurea in Scienze Motorie"]
+    items = []
+
+    uq = {"titolo_studio": {"$in": QUALIFIED}}
+    if society_id:
+        uq["society_id"] = society_id
+    async for u in db.users.find(uq):
+        items.append({
+            "type": "Genitore" if u.get("role") == "parent" else (u.get("role") or "Utente"),
+            "id": u.get("id"),
+            "name": (f"{u.get('last_name','')} {u.get('first_name','')}".strip() or u.get("full_name") or u.get("email")),
+            "email": u.get("email"),
+            "phone": u.get("phone"),
+            "titolo_studio": u.get("titolo_studio"),
+            "titolo_studio_dettaglio": u.get("titolo_studio_dettaglio"),
+        })
+
+    aq = {"titolo_studio": {"$in": QUALIFIED}, "is_minor": {"$ne": True}, "is_withdrawn": {"$ne": True}}
+    if society_id:
+        aq["society_id"] = society_id
+    async for a in db.athletes.find(aq):
+        items.append({
+            "type": "Atleta",
+            "id": a.get("id"),
+            "name": (f"{a.get('last_name','')} {a.get('first_name','')}".strip() or a.get("full_name")),
+            "email": a.get("email"),
+            "phone": a.get("phone_athlete"),
+            "titolo_studio": a.get("titolo_studio"),
+            "titolo_studio_dettaglio": a.get("titolo_studio_dettaglio"),
+        })
+
+    items.sort(key=lambda x: (x.get("titolo_studio") or "", x.get("name") or ""))
+    return {"count": len(items), "items": items}
 
 async def delete_payment(payment_id: str, current_user = Depends(get_current_user)):
     """Delete a payment record (admin only)"""

@@ -1,0 +1,49 @@
+{
+  "summary": "Titolo di studio feature tested end-to-end. Backend: 12/13 pytest pass. PATCH/GET /auth/me and PATCH/GET /athletes/{id} save the fields and return them; /admin/qualified-education returns {count, items} with the parent and adult athlete (403 for a parent, 401/403 without login); push vapid-key/subscribe-auth/test all OK. 1 failure: a stale titolo_studio_dettaglio stays on athletes. Frontend (375x667): admin Athletes school icon -> /admin/qualified-education loads the list (2 people). Admin athlete Anagrafica -> edit -> 6 chips (ISEF/Scienze Motorie starred) -> 'Altra laurea' shows the detail input -> save -> after reload shows 'Altra laurea: Giurisprudenza'. Parent profile -> Modifica Dati -> chips -> 'Altro' shows input, 'Diploma ISEF' hides it -> save -> after reload shows 'Diploma ISEF'. The school icon showed as a 6px '•' because Icon.tsx had no 'school' mapping; I fixed that. No deprecated Expo packages in the files reviewed.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PATCH /api/athletes/{id} + admin/athlete/[id].tsx:1034", "issue": "Stale detail: the frontend sends titolo_studio_dettaglio: editData.titolo_studio_dettaglio || null. Switching from 'Altra laurea/Giurisprudenza' to 'Diploma ISEF' sends null, the backend skips None, and 'Giurisprudenza' stays in the DB. The same happens for titolo_studio, so it can never be cleared. The parent profile sends '' and works fine."},
+      {"endpoint": "GET /api/admin/qualified-education", "issue": "The name is built from last_name+first_name before full_name. On the test athlete these differ (last/first='VIA-TEAMIDS AGG', full_name='BUCAIONI STELLA TEST'), so the list shows a different name from the athlete page. Use full_name first."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "admin/athletes.tsx header school icon", "issue": "Icon.tsx (emoji map) had no 'school'/'school-outline' entry, so it showed the '•' fallback, 6.5px wide and hard to tap. FIXED by adding '🎓' mappings.", "testID": "qualified-education-btn", "priority": "MEDIUM (fixed)"}
+    ],
+    "integration_issues": [
+      {"flow": "Admin athlete edit save", "issue": "Saving the anagrafica rebuilds full_name from first_name/last_name. On test athlete c0555a97... (inconsistent data from earlier tests) the name changed from 'BUCAIONI STELLA TEST' to 'VIA-TEAMIDS AGG'. Not part of this feature; I restored full_name through the API.", "affected_testIDs": ["athlete-floating-save-btn"]}
+    ],
+    "design_issues": [
+      {"screen": "TitoloStudioField", "issues": ["Chips are 33px tall, below the 44px minimum touch target (paddingVertical 8 -> 12)", "In the parent profile the 'Titolo di studio' label sits right under the phone hint box with no top margin"]},
+      {"screen": "admin/athletes header", "issues": ["qualified-education-btn touch target is 23x22, below 44x44 (add padding or hitSlop)"]},
+      {"screen": "admin/qualified-education", "issues": ["A load error (e.g. 403/500) is silently shown as the empty state, with no error message", "Back button has no testID"]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_titolo_studio_and_push.py", "/app/test_reports/pytest/pytest_titolo_studio.xml"],
+  "action_items": [
+    "admin/athlete/[id].tsx:1033-1034: send '' instead of null for titolo_studio_dettaglio (and titolo_studio) so the detail is cleared when switching to a choice that needs no detail. Or clear titolo_studio_dettaglio on the backend when titolo_studio is not 'Altra laurea' or 'Altro'.",
+    "/admin/qualified-education: prefer full_name for the name, since it is the one shown elsewhere in the app",
+    "Raise the TitoloStudioField chips to at least 44px and give the header school button a 44x44 touch target (hitSlop)",
+    "qualified-education.tsx: show an error state instead of an empty list when the API fails"
+  ],
+  "critical_code_review_comments": [
+    "titolo_studio is free text on the backend (no Literal/enum check). Any string is accepted; consider checking it against the 6 allowed values.",
+    "Frontend is served as a static export (npx serve -s dist). Source changes need `npx expo export -p web` before they show up. I rebuilt dist twice."
+  ],
+  "updated_files": [
+    "/app/frontend/src/components/TitoloStudioField.tsx (testIDs: titolo-chip-*, titolo-dettaglio-input, titolo-studio-value)",
+    "/app/frontend/app/admin/athlete/[id].tsx (testIDs: athlete-edit-toggle, athlete-floating-save-btn)",
+    "/app/frontend/app/parent/profile.tsx (testIDs: parent-profile-edit-btn, parent-profile-save-btn)",
+    "/app/frontend/src/components/Icon.tsx (added 'school'/'school-outline' -> 🎓)",
+    "/app/frontend/dist (rebuilt with expo export)",
+    "/app/backend/tests/test_titolo_studio_and_push.py (new)"
+  ],
+  "success_rate": {"backend": "92% (12/13)", "frontend": "100% of requested flows (after Icon fix)"},
+  "seed_data_creation": "None created. Final data state: parent armida.raschi titolo_studio='Diploma ISEF'; athlete c0555a97927f4054ae84b1c9 titolo_studio='Altra laurea', dettaglio='Giurisprudenza' (so currently NOT in the qualified list); full_name restored to 'BUCAIONI STELLA TEST'. /api/push/test was called once for the admin account.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Expo is a static export in /app/frontend/dist: rebuild with `npx expo export -p web --output-dir /tmp/dist_new` and swap it in. Login TextInputs have no data-testid in the DOM; use input[placeholder=Email]/[placeholder=Password] and the text 'Accedi'. The admin athlete page opens on the 'Da fare' tab; click 'Anagrafica' first. Test athlete c0555a97... has inconsistent first/last names vs full_name.",
+  "rca_of_issue": "School icon '•': the Ionicons wrapper src/components/Icon.tsx maps names to emojis and falls back to '•' for unknown names. 'school' was missing. Stale detail: the frontend sends `|| null`, and update_athlete only writes fields that are not None."
+}

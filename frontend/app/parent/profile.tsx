@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import SocietyBranding from '../../src/components/SocietyBranding';
 import PushNotificationToggle from '../../src/components/PushNotificationToggle';
+import TitoloStudioField from '../../src/components/TitoloStudioField';
 import {
   View,
   Text,
@@ -45,6 +46,8 @@ export default function ParentProfile() {
     postal_code: '',
     province: '',
     fiscal_code: '',
+    titolo_studio: '',
+    titolo_studio_dettaglio: '',
   });
 
   const [editData, setEditData] = useState({ ...profileData });
@@ -89,6 +92,8 @@ export default function ParentProfile() {
         postal_code: data.postal_code || '',
         province: data.province || '',
         fiscal_code: data.fiscal_code || '',
+        titolo_studio: data.titolo_studio || '',
+        titolo_studio_dettaglio: data.titolo_studio_dettaglio || '',
       });
       setEditData({
         email: data.email || '',
@@ -101,6 +106,8 @@ export default function ParentProfile() {
         postal_code: data.postal_code || '',
         province: data.province || '',
         fiscal_code: data.fiscal_code || '',
+        titolo_studio: data.titolo_studio || '',
+        titolo_studio_dettaglio: data.titolo_studio_dettaglio || '',
       });
       setProfilePhoto(data.profile_photo || null);
       setProfilePhotoArtistic(data.profile_photo_artistic || null);
@@ -151,6 +158,8 @@ export default function ParentProfile() {
         postal_code: editData.postal_code,
         province: editData.province,
         fiscal_code: editData.fiscal_code,
+        titolo_studio: editData.titolo_studio,
+        titolo_studio_dettaglio: editData.titolo_studio_dettaglio,
       });
       
       showAlert('Successo', 'Profilo aggiornato con successo');
@@ -402,6 +411,7 @@ export default function ParentProfile() {
                   style={[styles.actionButton, styles.saveButton]}
                   onPress={handleSave}
                   disabled={saving}
+                  testID="parent-profile-save-btn"
                 >
                   <Ionicons name="checkmark" size={20} color="#fff" />
                   <Text style={styles.saveButtonText}>
@@ -415,6 +425,7 @@ export default function ParentProfile() {
                 <TouchableOpacity
                   style={[styles.actionButton, styles.editButton]}
                   onPress={() => setEditing(true)}
+                  testID="parent-profile-edit-btn"
                 >
                   <Ionicons name="pencil" size={20} color="#1565C0" />
                   <Text style={[styles.editButtonText, { color: '#1565C0' }]}>Modifica Dati</Text>
@@ -636,6 +647,12 @@ export default function ParentProfile() {
             {renderField('Codice Fiscale', profileData.fiscal_code, 'fiscal_code')}
             {renderField('Telefono', profileData.phone, 'phone')}
             <Text style={styles.phoneHint}>Il telefono è necessario per comunicazioni urgenti dalla società</Text>
+            <TitoloStudioField
+              editing={editing}
+              value={editing ? editData.titolo_studio : profileData.titolo_studio}
+              detail={editing ? editData.titolo_studio_dettaglio : profileData.titolo_studio_dettaglio}
+              onChange={(v, d) => setEditData({ ...editData, titolo_studio: v, titolo_studio_dettaglio: d })}
+            />
           </View>
 
           {/* My Children */}

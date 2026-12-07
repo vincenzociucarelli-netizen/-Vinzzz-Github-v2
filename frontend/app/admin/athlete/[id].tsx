@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import TitoloStudioField from '../../../src/components/TitoloStudioField';
 import {
   View,
   Text,
@@ -751,6 +752,9 @@ export default function AdminAthleteDetail() {
           : [athleteData.team_id, athleteData.team_id_2].filter((x: any) => !!x),
         // Athlete code for payment import
         athlete_code: athleteData.athlete_code || '',
+        // 🆕 03/12/2026 — Titolo di studio (atleti maggiorenni)
+        titolo_studio: athleteData.titolo_studio || '',
+        titolo_studio_dettaglio: athleteData.titolo_studio_dettaglio || '',
       });
 
       // Load team info
@@ -1025,6 +1029,10 @@ export default function AdminAthleteDetail() {
         team_ids: Array.isArray(editData.team_ids) ? editData.team_ids.filter((x: string) => !!x) : [],
         // Athlete code for payment import
         athlete_code: editData.athlete_code?.toUpperCase().trim() || null,
+        // 🆕 03/12/2026 — Titolo di studio (atleti maggiorenni)
+        // Inviamo '' (non null) per consentire la cancellazione: il backend ignora i null.
+        titolo_studio: editData.titolo_studio || '',
+        titolo_studio_dettaglio: editData.titolo_studio_dettaglio || '',
       };
 
       await api.patch(`/athletes/${id}`, updatePayload);
@@ -2355,7 +2363,7 @@ export default function AdminAthleteDetail() {
             </TouchableOpacity>
           )}
           {activeTab === 'dati' && (
-            <TouchableOpacity onPress={() => setEditing(!editing)}>
+            <TouchableOpacity onPress={() => setEditing(!editing)} testID="athlete-edit-toggle">
               <Ionicons name={editing ? "close" : "create"} size={24} color="#fff" />
             </TouchableOpacity>
           )}
@@ -3289,6 +3297,16 @@ export default function AdminAthleteDetail() {
                     <Text style={styles.value}>{athlete.province || '-'}</Text>
                   </View>
                 </>
+              )}
+              {!athlete.is_minor && (
+                <View style={{ marginTop: 10, borderTopWidth: 1, borderTopColor: '#EEE', paddingTop: 10 }}>
+                  <TitoloStudioField
+                    editing={editing}
+                    value={editData.titolo_studio}
+                    detail={editData.titolo_studio_dettaglio}
+                    onChange={(v, d) => setEditData({ ...editData, titolo_studio: v, titolo_studio_dettaglio: d })}
+                  />
+                </View>
               )}
             </View>
 
@@ -5299,6 +5317,7 @@ export default function AdminAthleteDetail() {
             style={[styles.floatingSaveButton, saving && styles.floatingSaveButtonDisabled]}
             onPress={handleSaveData}
             disabled={saving}
+            testID="athlete-floating-save-btn"
           >
             {saving ? (
               <ActivityIndicator color="#fff" size="small" />

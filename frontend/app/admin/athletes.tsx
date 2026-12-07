@@ -704,13 +704,18 @@ export default function AdminAthletes() {
           <View style={{ backgroundColor: "#fff", borderRadius: 20, padding: 8, shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 4, elevation: 5 }}><Ionicons name="home" size={20} color="#007AFF" /></View>
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Atleti ({processedAthletes.length})</Text>
-        <TouchableOpacity onPress={handleExport} disabled={exporting}>
-          {exporting ? (
-            <ActivityIndicator size="small" color="#fff" />
-          ) : (
-            <Ionicons name="save-outline" size={22} color="#fff" />
-          )}
-        </TouchableOpacity>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+          <TouchableOpacity onPress={() => router.push('/admin/qualified-education')} style={{ marginRight: 14, padding: 6 }} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }} testID="qualified-education-btn">
+            <Ionicons name="school" size={24} color="#fff" />
+          </TouchableOpacity>
+          <TouchableOpacity onPress={handleExport} disabled={exporting}>
+            {exporting ? (
+              <ActivityIndicator size="small" color="#fff" />
+            ) : (
+              <Ionicons name="save-outline" size={22} color="#fff" />
+            )}
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* Search Bar */}

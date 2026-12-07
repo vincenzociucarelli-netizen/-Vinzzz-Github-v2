@@ -345,6 +345,8 @@ const iconMap: { [key: string]: string } = {
   'power': '⏻',
   'exit': '🚪',
   'exit-outline': '🚪',
+  'school': '🎓',
+  'school-outline': '🎓',
   
   // Default fallback
   'default': '•',

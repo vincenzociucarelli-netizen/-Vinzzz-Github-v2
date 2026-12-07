@@ -2423,3 +2423,20 @@ Frontend:
 LIMITI: iPhone solo come PWA (iOS 16.4+); Android/PC ok. Verifica completa SOLO sul sito
 deployato HTTPS (Vercel): nell'anteprima headless non c'è push service reale.
 Richiede deploy Vercel (frontend) + Render (backend).
+
+## 03/12/2026 (agg.5) — Campo "Titolo di studio" (genitori + atleti maggiorenni)
+Richiesta: individuare chi è Laureato in Scienze Motorie o Diplomato ISEF.
+Backend (server.py): campi titolo_studio + titolo_studio_dettaglio su modelli User e Athlete,
+su UserProfileUpdate e AthleteUpdate; gestiti in update_me, update_athlete; restituiti da
+GET /auth/me (dict esplicito) e GET /athletes/{id} (doc completo). Nuovo endpoint admin
+GET /api/admin/qualified-education → {count, items[]} con genitori/atleti (is_minor false,
+non ritirati) aventi titolo in ['Diploma ISEF','Laurea in Scienze Motorie'].
+Frontend: componente src/components/TitoloStudioField.tsx (6 voci fisse a chip; ISEF/Scienze
+Motorie evidenziate ⭐; su 'Altra laurea'/'Altro' campo libero dettaglio). Integrato in
+parent/profile.tsx (I Miei Dati) e admin/athlete/[id].tsx (solo maggiorenni). Nuova schermata
+admin/qualified-education.tsx, accessibile da icona 🎓 nell'header di admin/athletes.tsx.
+Testato (iteration_141): salvataggio/rilettura OK genitori e atleti, elenco qualificati OK,
+push endpoints OK. BUG CORRETTO: admin/athlete inviava null per dettaglio vuoto (backend ignora
+null) → ora invia '' per permettere la cancellazione del dettaglio. Touch target chip/icona
+ingranditi (≥44px). Icon.tsx: aggiunta voce 'school' (🎓) dal testing agent.
+Richiede deploy Vercel (frontend) + Render (backend).
