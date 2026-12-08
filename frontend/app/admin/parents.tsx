@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -38,6 +38,8 @@ interface Parent {
   phone?: string;
   linked_dirigente_user_id?: string;
   pending_dirigente_user_id?: string;
+  titolo_studio?: string;
+  titolo_studio_dettaglio?: string;
 }
 
 export default function ParentsScreen() {
@@ -58,6 +60,23 @@ export default function ParentsScreen() {
   // Reset password
   const [resetPwModalVisible, setResetPwModalVisible] = useState(false);
   const [newPassword, setNewPassword] = useState('');
+
+  // 🆕 03/12/2026 — Filtro per titolo di studio (genitori)
+  const [titoloFilter, setTitoloFilter] = useState('');
+
+  const titoloChips = useMemo(() => {
+    const set = new Set<string>();
+    parents.forEach(p => { const t = (p.titolo_studio || '').trim(); if (t) set.add(t); });
+    // Ordine: prima le voci chiave (ISEF / Scienze Motorie), poi le altre in ordine alfabetico
+    const key = ['Laurea in Scienze Motorie', 'Diploma ISEF'].filter(k => set.has(k));
+    const rest = Array.from(set).filter(t => !key.includes(t)).sort((a, b) => a.localeCompare(b, 'it'));
+    return [...key, ...rest];
+  }, [parents]);
+
+  const displayedParents = useMemo(() => {
+    if (!titoloFilter) return parents;
+    return parents.filter(p => (p.titolo_studio || '').trim() === titoloFilter);
+  }, [parents, titoloFilter]);
 
   const loadData = async () => {
     try {
@@ -126,6 +145,10 @@ export default function ParentsScreen() {
       const matchingParents = parents.filter(p => 
         p.full_name.toLowerCase().includes(query) ||
         p.email.toLowerCase().includes(query) ||
+        (query.length >= 3 && (
+          (p.titolo_studio || '').toLowerCase().includes(query) ||
+          (p.titolo_studio_dettaglio || '').toLowerCase().includes(query)
+        )) ||
         (digitsQuery.length >= 3 && (p.phone || '').replace(/\D/g, '').includes(digitsQuery))
       );
       
@@ -425,11 +448,12 @@ export default function ParentsScreen() {
         <Ionicons name="search" size={20} color="#666" style={styles.searchIcon} />
         <TextInput
           style={styles.searchInput}
-          placeholder="Cerca per nome, telefono o atleta..."
+          placeholder="Cerca: nome, telefono, atleta, titolo..."
           placeholderTextColor="#999"
           value={searchQuery}
           onChangeText={setSearchQuery}
           autoCapitalize="none"
+          testID="parents-search-input"
         />
         {searchQuery.length > 0 && (
           <TouchableOpacity onPress={() => setSearchQuery('')}>
@@ -437,6 +461,42 @@ export default function ParentsScreen() {
           </TouchableOpacity>
         )}
       </View>
+
+      {/* 🆕 03/12/2026 — Filtro per Titolo di studio (solo in vista normale) */}
+      {!isSearching && titoloChips.length > 0 && (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.titoloFilterBar}
+          contentContainerStyle={{ paddingHorizontal: 12, alignItems: 'center' }}
+        >
+          <TouchableOpacity
+            style={[styles.titoloChip, !titoloFilter && styles.titoloChipActive]}
+            onPress={() => setTitoloFilter('')}
+            testID="titolo-chip-all"
+          >
+            <Text style={[styles.titoloChipText, !titoloFilter && styles.titoloChipTextActive]}>Tutti</Text>
+          </TouchableOpacity>
+          {titoloChips.map(t => {
+            const active = titoloFilter === t;
+            const hi = t === 'Diploma ISEF' || t === 'Laurea in Scienze Motorie';
+            const n = parents.filter(p => (p.titolo_studio || '').trim() === t).length;
+            const short = t === 'Laurea in Scienze Motorie' ? 'Scienze Motorie' : t === 'Diploma ISEF' ? 'ISEF' : t;
+            return (
+              <TouchableOpacity
+                key={t}
+                style={[styles.titoloChip, active && styles.titoloChipActive, hi && !active && styles.titoloChipHi]}
+                onPress={() => setTitoloFilter(active ? '' : t)}
+                testID={`titolo-chip-${t.replace(/\s+/g, '-').toLowerCase()}`}
+              >
+                <Text style={[styles.titoloChipText, active && styles.titoloChipTextActive]}>
+                  {hi ? '⭐ ' : ''}{short} ({n})
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      )}
 
       {isSearching ? (
         /* Search Results View */
@@ -489,13 +549,17 @@ export default function ParentsScreen() {
 
           {/* Approved Parents Section */}
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>✅ Genitori approvati ({parents.length})</Text>
-            {parents.length === 0 ? (
+            <Text style={styles.sectionTitle}>
+              ✅ Genitori approvati ({displayedParents.length}{titoloFilter ? ` / ${parents.length}` : ''})
+            </Text>
+            {displayedParents.length === 0 ? (
               <View style={styles.emptyState}>
-                <Text style={styles.emptyText}>Nessun genitore approvato</Text>
+                <Text style={styles.emptyText}>
+                  {titoloFilter ? 'Nessun genitore con questo titolo di studio' : 'Nessun genitore approvato'}
+                </Text>
               </View>
             ) : (
-              parents.map((item) => (
+              displayedParents.map((item) => (
                 <View key={item.id}>{renderParentItem({ item })}</View>
               ))
             )}
@@ -535,6 +599,16 @@ export default function ParentsScreen() {
                   <View style={styles.detailSection}>
                     <Text style={styles.detailLabel}>Codice Fiscale</Text>
                     <Text style={styles.detailValue}>{selectedParent.fiscal_code}</Text>
+                  </View>
+                )}
+
+                {!!selectedParent.titolo_studio && (
+                  <View style={styles.detailSection}>
+                    <Text style={styles.detailLabel}>Titolo di studio</Text>
+                    <Text style={styles.detailValue}>
+                      {selectedParent.titolo_studio}
+                      {selectedParent.titolo_studio_dettaglio ? `: ${selectedParent.titolo_studio_dettaglio}` : ''}
+                    </Text>
                   </View>
                 )}
                 
@@ -844,6 +918,25 @@ const styles = StyleSheet.create({
   searchIcon: {
     marginRight: 8,
   },
+  titoloFilterBar: {
+    maxHeight: 48,
+    marginBottom: 8,
+  },
+  titoloChip: {
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    backgroundColor: '#fff',
+    borderRadius: 18,
+    minHeight: 36,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    marginRight: 8,
+  },
+  titoloChipActive: { backgroundColor: '#1E3A8A', borderColor: '#1E3A8A' },
+  titoloChipHi: { borderColor: '#2E7D32', backgroundColor: '#E8F5E9' },
+  titoloChipText: { fontSize: 13, color: '#374151', fontWeight: '600' },
+  titoloChipTextActive: { color: '#fff' },
   searchInput: {
     flex: 1,
     paddingVertical: 12,

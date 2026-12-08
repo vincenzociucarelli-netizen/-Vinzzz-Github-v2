@@ -30,6 +30,8 @@ interface RosterAthlete {
   city: string;
   cap: string;
   parent_name: string;
+  titolo_studio: string;
+  titolo_studio_dettaglio: string;
 }
 
 interface ColumnDef {
@@ -54,6 +56,7 @@ const COLUMNS: ColumnDef[] = [
   { key: 'fiscal_code', label: 'Codice Fiscale', width: 160 },
   { key: 'status', label: 'Stato', width: 110 },
   { key: 'parent_name', label: 'Genitore', width: 160 },
+  { key: 'titolo_studio', label: 'Titolo di studio', width: 200 },
 ];
 
 const DEFAULT_SELECTED = ['full_name', 'date_of_birth', 'tesserato', 'cert'];
@@ -94,6 +97,7 @@ export default function TeamRoster() {
   const [selectedCity, setSelectedCity] = useState<string>('');
   const [bornFrom, setBornFrom] = useState<string>('');
   const [bornTo, setBornTo] = useState<string>('');
+  const [selectedTitolo, setSelectedTitolo] = useState<string>('');
 
   const showAlert = (title: string, message: string) => {
     if (Platform.OS === 'web') { window.alert(`${title}\n${message}`); }
@@ -119,6 +123,7 @@ export default function TeamRoster() {
   useEffect(() => {
     if (!selectedTeam) { setAthletes([]); return; }
     setSelectedCity('');
+    setSelectedTitolo('');
     setLoading(true);
     api.get('/admin/team-roster', { params: { team_id: selectedTeam } })
       .then((res) => setAthletes(res.data?.athletes || []))
@@ -133,12 +138,20 @@ export default function TeamRoster() {
     return Array.from(set).sort((x, y) => x.localeCompare(y, 'it'));
   }, [athletes]);
 
+  // Elenco titoli di studio distinti (per il filtro)
+  const titoloOptions = useMemo(() => {
+    const set = new Set<string>();
+    athletes.forEach(a => { const t = (a.titolo_studio || '').trim(); if (t) set.add(t); });
+    return Array.from(set).sort((x, y) => x.localeCompare(y, 'it'));
+  }, [athletes]);
+
   // Atleti filtrati per città (case-insensitive) e per periodo di nascita
   const filteredAthletes = useMemo(() => {
     const fromNum = itDateToNum(bornFrom);
     const toNum = itDateToNum(bornTo);
     return athletes.filter(a => {
       if (selectedCity && (a.city || '').trim().toLowerCase() !== selectedCity.toLowerCase()) return false;
+      if (selectedTitolo && (a.titolo_studio || '').trim() !== selectedTitolo) return false;
       if (fromNum || toNum) {
         const bd = itDateToNum(a.date_of_birth);
         if (!bd) return false;
@@ -147,7 +160,7 @@ export default function TeamRoster() {
       }
       return true;
     });
-  }, [athletes, selectedCity, bornFrom, bornTo]);
+  }, [athletes, selectedCity, selectedTitolo, bornFrom, bornTo]);
 
   // Quando si sceglie "Tutta la società", mostra automaticamente la colonna Categoria
   useEffect(() => {
@@ -169,6 +182,13 @@ export default function TeamRoster() {
       setSelectedCols(prev => (prev.includes('date_of_birth') ? prev : [...prev, 'date_of_birth']));
     }
   }, [bornFrom, bornTo]);
+
+  // Quando si filtra per titolo di studio, mostra automaticamente la colonna
+  useEffect(() => {
+    if (selectedTitolo) {
+      setSelectedCols(prev => (prev.includes('titolo_studio') ? prev : [...prev, 'titolo_studio']));
+    }
+  }, [selectedTitolo]);
 
   const toggleCol = (key: string) => {
     const col = COLUMNS.find(c => c.key === key);
@@ -197,6 +217,7 @@ export default function TeamRoster() {
       case 'fiscal_code': return a.fiscal_code || '—';
       case 'status': return statusLabel(a.status);
       case 'parent_name': return a.parent_name || '—';
+      case 'titolo_studio': return a.titolo_studio ? (a.titolo_studio_dettaglio ? `${a.titolo_studio}: ${a.titolo_studio_dettaglio}` : a.titolo_studio) : '—';
       default: return '';
     }
   };
@@ -249,7 +270,7 @@ export default function TeamRoster() {
             <ActivityIndicator color="#1565C0" style={{ marginTop: 8 }} />
           ) : (
             <View style={styles.pickerWrap}>
-              <Picker selectedValue={selectedTeam} onValueChange={setSelectedTeam} style={styles.picker}>
+              <Picker selectedValue={selectedTeam} onValueChange={setSelectedTeam} style={styles.picker} testID="team-picker">
                 {teams.length === 0 && <Picker.Item label="Nessuna squadra" value="" />}
                 <Picker.Item label="🏢 Tutta la società" value="ALL" />
                 {teams.map(t => <Picker.Item key={t.id} label={t.name} value={t.id} />)}
@@ -268,6 +289,22 @@ export default function TeamRoster() {
                 {cityOptions.map(c => {
                   const n = athletes.filter(a => (a.city || '').trim().toLowerCase() === c.toLowerCase()).length;
                   return <Picker.Item key={c} label={`${c} (${n})`} value={c} />;
+                })}
+              </Picker>
+            </View>
+          </View>
+        )}
+
+        {/* Titolo di studio filter */}
+        {athletes.length > 0 && (
+          <View style={styles.section}>
+            <Text style={styles.label}>Filtra per Titolo di studio</Text>
+            <View style={styles.pickerWrap}>
+              <Picker selectedValue={selectedTitolo} onValueChange={setSelectedTitolo} style={styles.picker} testID="titolo-filter-picker">
+                <Picker.Item label={`🎓 Tutti i titoli (${athletes.length})`} value="" />
+                {titoloOptions.map(t => {
+                  const n = athletes.filter(a => (a.titolo_studio || '').trim() === t).length;
+                  return <Picker.Item key={t} label={`${t} (${n})`} value={t} />;
                 })}
               </Picker>
             </View>

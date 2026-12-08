@@ -1,0 +1,39 @@
+{
+  "summary": "Tested the Titolo di studio filters. Backend: 9/10 pytest tests pass. GET /api/admin/team-roster (ALL and single team) and GET /api/users/parents return titolo_studio and titolo_studio_dettaglio for every record. Athlete c0555a97 returns 'Altra laurea'/'Giurisprudenza'. One test FAILED: armida.raschi@gmail.com is not in /users/parents at all. This is a data issue, not a code bug: her active_seasons is ['2025-2026'], the current season is 2026-2027, and no athlete links to her any more (MAURI LENA 6a5ec7347c201d9cb7eb70d2 no longer exists in the DB). Because of this, no listed parent had a titolo, so I seeded 2 TEST_ parents (Diploma ISEF; Altra laurea/Giurisprudenza) to check the UI and deleted them by id afterwards. Frontend (375x667): Elenco per Squadra works. With 'Tutta la società' the dropdown 'Filtra per Titolo di studio' shows 'Tutti i titoli (5)' and 'Altra laurea (1)'. Picking it filters the list to 1 athlete and turns on the 'Titolo di studio' column (cell 'Altra laurea: Giurisprudenza'). The column chip toggles the column off and on, and resetting the filter brings back all 5 athletes. Genitori works: the chip bar shows Tutti, ⭐ ISEF (1) and Altra laurea (1). Each chip filters the approved list ('1 / 25'), tapping it again or tapping Tutti resets it, and the chip bar is hidden while searching. Search: isef, ISEF, sef and dip find the ISEF parent; giuris and laurea find the Altra laurea parent (the dettaglio field is searched too); 'is' and 'gi' do not match on titolo (correct 3-letter minimum). No deprecated Expo packages found.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/users/parents", "issue": "DATA: armida.raschi@gmail.com (the test parent with Diploma ISEF) is not returned. active_seasons=['2025-2026'] while the current season is 2026-2027, and no athletes link to her (MAURI LENA athlete deleted). The endpoint behaves as designed, but the documented test data is stale."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "team-roster titolo filter", "issue": "selectedTitolo is not reset when the team changes (selectedCity is reset at line 125). If the new team has no athletes with that titolo, the list is empty and the Picker value is not among the options.", "testID": "titolo-filter-picker", "priority": "LOW"},
+      {"component": "team-roster empty state", "issue": "When the titolo filter gives 0 results the empty text says 'Nessun atleta in questa squadra.' (it only handles selectedCity). The count line also does not show the active titolo, and the Excel filename has no titolo suffix.", "testID": "", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "admin/parents", "issues": ["The search placeholder 'Cerca per nome, telefono, atleta o titolo di studio...' is cut off at 375px width.", "Search result cards do not show the titolo that matched, so users cannot tell why a parent appears when matched by titolo."]}
+    ],
+    "react_native_issues": [
+      {"component": "data-testid props", "issue": "Many RN components use a data-testid prop (e.g. login.tsx:408 login-email-input, team-roster.tsx:257/328/374/397, admin/index.tsx:1409). React Native Web does not render it, so the attributes are missing in the DOM. Use testID instead. Reference: /app/frontend/app/login.tsx:408"}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_titolo_studio_filters.py", "/app/test_reports/pytest/pytest_titolo_filters.xml"],
+  "action_items": [
+    "Fix the test data: link armida.raschi to an active athlete or add the 2026-2027 season to her active_seasons, then update /app/memory/test_credentials.md (MAURI LENA no longer exists).",
+    "team-roster.tsx: reset selectedTitolo when the team changes, or drop it if it is not in titoloOptions. Make the empty-state text titolo-aware.",
+    "Replace data-testid props with testID on RN components so they render on web."
+  ],
+  "critical_code_review_comments": [
+    "parents.tsx is 1358 lines (over 700); consider splitting.",
+    "Titolo filtering is client-side only, which is fine at current scale (5000 cap)."
+  ],
+  "updated_files": ["/app/frontend/app/admin/team-roster.tsx (added testID team-picker)", "/app/frontend/app/admin/parents.tsx (added testIDs parents-search-input, titolo-chip-all, titolo-chip-*)"],
+  "success_rate": {"backend": "90% (9/10; the failure is a data issue)", "frontend": "100% of requested flows"},
+  "seed_data_creation": "Temporarily inserted users TEST_titpar_isef_001 and TEST_titpar_alt_002 (role parent, society 697fdba0d218717959e73eea). Both deleted by id after testing.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "On web, the Picker/RN data-testid props do not render. Use the page's 'select' elements by index (0=team, 1=city, 2=titolo) and placeholders ('Email', 'Password', 'titolo di studio'). Login goes to /select-role; navigate directly with page.goto('/admin/team-roster' or '/admin/parents'). The frontend env key is EXPO_PUBLIC_BACKEND_URL (not EXPO_BACKEND_URL). Do not run test_titolo_studio_and_push.py casually because it PATCHes real data.",
+  "rca_of_issue": "Armida missing from Genitori: /users/parents includes parents linked to active athletes, or with active_seasons containing the current season (2026-2027), or with no active_seasons. Armida has ['2025-2026'] and 0 linked athletes, so she is excluded."
+}

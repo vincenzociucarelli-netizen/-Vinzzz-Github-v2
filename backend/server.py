@@ -6861,7 +6861,7 @@ async def get_parents(current_user = Depends(get_current_user)):
     parents = await db.users.find(q, {
         "_id": 0, "id": 1, "email": 1, "full_name": 1, "role": 1, "status": 1,
         "created_at": 1, "approved_at": 1, "phone": 1, "fiscal_code": 1,
-        "active_seasons": 1,
+        "active_seasons": 1, "titolo_studio": 1, "titolo_studio_dettaglio": 1,
         "linked_dirigente_user_id": 1, "pending_dirigente_user_id": 1,
     }).to_list(5000)
 
@@ -6899,6 +6899,8 @@ async def get_parents(current_user = Depends(get_current_user)):
             "approved_at": p.get("approved_at"),
             "phone": (p.get("phone") or "").strip() or parent_phone_map.get(p["id"], ""),
             "fiscal_code": p.get("fiscal_code", ""),
+            "titolo_studio": p.get("titolo_studio", "") or "",
+            "titolo_studio_dettaglio": p.get("titolo_studio_dettaglio", "") or "",
             "linked_dirigente_user_id": p.get("linked_dirigente_user_id"),
             "pending_dirigente_user_id": p.get("pending_dirigente_user_id"),
         })
@@ -10042,6 +10044,7 @@ async def get_team_roster(team_id: str, current_user = Depends(get_current_user)
         "privacy_accepted": 1, "medical_certificate_verified": 1,
         "address": 1, "city": 1, "cap": 1, "postal_code": 1, "team_id": 1, "is_registered": 1,
         "is_trial": 1, "trial_sessions_count": 1, "place_of_birth": 1, "birth_place": 1,
+        "titolo_studio": 1, "titolo_studio_dettaglio": 1, "is_minor": 1,
     }
     aths = await db.athletes.find(_q, proj).to_list(5000)
 
@@ -10143,6 +10146,9 @@ async def get_team_roster(team_id: str, current_user = Depends(get_current_user)
             "city": a.get("city", "") or "",
             "cap": a.get("postal_code", "") or a.get("cap", "") or "",
             "parent_name": pmap.get(a.get("parent_id"), ""),
+            # 🆕 03/12/2026 — Titolo di studio (per filtro/colonna ed export)
+            "titolo_studio": a.get("titolo_studio", "") or "",
+            "titolo_studio_dettaglio": a.get("titolo_studio_dettaglio", "") or "",
         })
     out.sort(key=lambda x: (x.get("full_name") or "").lower())
     return {"team": team, "count": len(out), "athletes": out}

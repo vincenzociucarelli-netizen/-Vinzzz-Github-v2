@@ -2440,3 +2440,16 @@ push endpoints OK. BUG CORRETTO: admin/athlete inviava null per dettaglio vuoto 
 null) → ora invia '' per permettere la cancellazione del dettaglio. Touch target chip/icona
 ingranditi (≥44px). Icon.tsx: aggiunta voce 'school' (🎓) dal testing agent.
 Richiede deploy Vercel (frontend) + Render (backend).
+
+## 03/12/2026 (agg.6) — Ricerca/filtro per Titolo di studio
+Atleti ("Elenco per Squadra" /admin/team-roster):
+- Backend get_team_roster: projection + output includono titolo_studio/titolo_studio_dettaglio.
+- Frontend: nuova colonna selezionabile "Titolo di studio" (valore + dettaglio), nuovo filtro a
+  tendina "Filtra per Titolo di studio" (mostra conteggi); selezionando un titolo la colonna
+  compare in automatico; incluso nell'export Excel.
+Genitori (/admin/parents):
+- Backend /users/parents: projection + output includono titolo_studio/titolo_studio_dettaglio.
+- Frontend: la ricerca testuale ora matcha anche il titolo di studio (min 3 lettere), placeholder
+  aggiornato; aggiunta barra di chip filtro (Tutti + titoli presenti, ISEF/Scienze Motorie ⭐ con
+  conteggi); titolo mostrato nel dettaglio genitore. displayedParents filtra la lista approvati.
+Richiede deploy Vercel (frontend) + Render (backend).
