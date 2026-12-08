@@ -63,6 +63,8 @@ export default function ParentsScreen() {
 
   // 🆕 03/12/2026 — Filtro per titolo di studio (genitori)
   const [titoloFilter, setTitoloFilter] = useState('');
+  // 🆕 03/12/2026 — Mostra anche genitori di stagioni passate (per ritrovare vecchi account)
+  const [showPastSeasons, setShowPastSeasons] = useState(false);
 
   const titoloChips = useMemo(() => {
     const set = new Set<string>();
@@ -81,7 +83,7 @@ export default function ParentsScreen() {
   const loadData = async () => {
     try {
       const [parentsRes, pendingRes, athletesRes] = await Promise.all([
-        sharedGet('/users/parents'),
+        sharedGet(showPastSeasons ? '/users/parents?include_all=true' : '/users/parents'),
         api.get('/users/pending'),
         sharedGet('/athletes?light=true'),
       ]);
@@ -132,7 +134,7 @@ export default function ParentsScreen() {
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [showPastSeasons]);
 
   // Search functionality
   useEffect(() => {
@@ -461,6 +463,22 @@ export default function ParentsScreen() {
           </TouchableOpacity>
         )}
       </View>
+
+      {/* 🆕 03/12/2026 — Interruttore: mostra anche genitori di stagioni passate */}
+      {!isSearching && (
+        <TouchableOpacity
+          style={styles.pastToggle}
+          onPress={() => setShowPastSeasons(v => !v)}
+          testID="toggle-past-seasons"
+        >
+          <Ionicons
+            name={showPastSeasons ? 'checkbox' : 'square-outline'}
+            size={20}
+            color={showPastSeasons ? '#1E3A8A' : '#9CA3AF'}
+          />
+          <Text style={styles.pastToggleText}>Mostra anche genitori di stagioni passate</Text>
+        </TouchableOpacity>
+      )}
 
       {/* 🆕 03/12/2026 — Filtro per Titolo di studio (solo in vista normale) */}
       {!isSearching && titoloChips.length > 0 && (
@@ -922,6 +940,14 @@ const styles = StyleSheet.create({
     maxHeight: 48,
     marginBottom: 8,
   },
+  pastToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    gap: 8,
+  },
+  pastToggleText: { fontSize: 13, color: '#374151', fontWeight: '600', marginLeft: 8 },
   titoloChip: {
     borderWidth: 1,
     borderColor: '#D1D5DB',

@@ -2453,3 +2453,13 @@ Genitori (/admin/parents):
   aggiornato; aggiunta barra di chip filtro (Tutti + titoli presenti, ISEF/Scienze Motorie ⭐ con
   conteggi); titolo mostrato nel dettaglio genitore. displayedParents filtra la lista approvati.
 Richiede deploy Vercel (frontend) + Render (backend).
+
+## 03/12/2026 (agg.7) — Eliminazione genitori di prova (es. Armida Raschi)
+Richiesta: eliminare account genitore di prova non più utile. NON eliminabile dal fork (dati reali
+su Render). Armida non compariva nei Genitori perché active_seasons=['2025-2026'] (stagione
+corrente 2026-2027) e nessun atleta collegato.
+Soluzione: GET /users/parents ora accetta ?include_all=true (mostra TUTTI i genitori della società
+anche di stagioni passate). Frontend /admin/parents: interruttore "Mostra anche genitori di
+stagioni passate" (ricarica con include_all) → così l'admin trova il vecchio account e lo elimina
+col pulsante Elimina esistente. Status None → trattato come 'approved' (default), quindi compare
+nella lista approvati. L'eliminazione effettiva va fatta sul sito live dopo deploy Vercel+Render.

@@ -6776,7 +6776,7 @@ async def admin_dashboard_live_stats(current_user = Depends(get_current_user)):
 
 
 @api_router.get("/users/parents")
-async def get_parents(current_user = Depends(get_current_user)):
+async def get_parents(include_all: bool = False, current_user = Depends(get_current_user)):
     """Get all parents linked to athletes active in current season.
 
     🐛 10/07/2026 (v7.15) — HOTFIX "cartella Genitori vuota".
@@ -6848,15 +6848,20 @@ async def get_parents(current_user = Depends(get_current_user)):
 
     # 2. Genitori: quelli collegati agli atleti attivi ∪ quelli con active_seasons=current
     #    ∪ quelli senza active_seasons (legacy fallback)
-    q: dict = {
-        "role": UserRole.PARENT,
-        "society_id": society_id,
-        "$or": [
-            {"id": {"$in": list(linked_parent_ids)}} if linked_parent_ids else {"id": "__none__"},
-            {"active_seasons": _cs},
-            {"active_seasons": {"$exists": False}},
-        ],
-    }
+    # 🆕 03/12/2026 — include_all=True: mostra TUTTI i genitori della società (anche di
+    #    stagioni passate), utile per ritrovare ed eliminare vecchi account di prova.
+    if include_all:
+        q = {"role": UserRole.PARENT, "society_id": society_id}
+    else:
+        q = {
+            "role": UserRole.PARENT,
+            "society_id": society_id,
+            "$or": [
+                {"id": {"$in": list(linked_parent_ids)}} if linked_parent_ids else {"id": "__none__"},
+                {"active_seasons": _cs},
+                {"active_seasons": {"$exists": False}},
+            ],
+        }
     # 🚀 18/08/2026 PERF — projection: solo i campi usati (NIENTE profile_photo base64).
     parents = await db.users.find(q, {
         "_id": 0, "id": 1, "email": 1, "full_name": 1, "role": 1, "status": 1,
