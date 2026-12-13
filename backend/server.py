@@ -18150,7 +18150,7 @@ async def admin_qualified_education(current_user=Depends(get_current_user)):
     if current_user.get("role") not in ("admin", "coordinatore"):
         raise HTTPException(status_code=403, detail="Solo admin")
     society_id = current_user.get("society_id")
-    QUALIFIED = ["Diploma ISEF", "Laurea in Scienze Motorie"]
+    QUALIFIED = ["Diploma ISEF", "Laurea in Scienze Motorie", "Studente Scienze Motorie"]
     items = []
 
     uq = {"titolo_studio": {"$in": QUALIFIED}}

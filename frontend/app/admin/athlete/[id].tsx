@@ -3302,6 +3302,7 @@ export default function AdminAthleteDetail() {
                 <View style={{ marginTop: 10, borderTopWidth: 1, borderTopColor: '#EEE', paddingTop: 10 }}>
                   <TitoloStudioField
                     editing={editing}
+                    showStudentOption
                     value={editData.titolo_studio}
                     detail={editData.titolo_studio_dettaglio}
                     onChange={(v, d) => setEditData({ ...editData, titolo_studio: v, titolo_studio_dettaglio: d })}

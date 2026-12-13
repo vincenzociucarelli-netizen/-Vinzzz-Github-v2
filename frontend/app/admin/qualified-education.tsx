@@ -49,6 +49,9 @@ export default function QualifiedEducationScreen() {
   const badgeStyle = (t: string) =>
     t === 'Diploma ISEF' ? styles.badgeIsef : styles.badgeSm;
 
+  const badgeLabel = (t: string) =>
+    t === 'Diploma ISEF' ? 'ISEF' : t === 'Studente Scienze Motorie' ? 'Studente SM' : 'Laureato SM';
+
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
@@ -69,7 +72,7 @@ export default function QualifiedEducationScreen() {
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         >
           <Text style={styles.subtitle}>
-            {items.length} persone con Laurea in Scienze Motorie o Diploma ISEF
+            {items.length} tra laureati Scienze Motorie, studenti SM e diplomati ISEF
           </Text>
 
           {items.length === 0 ? (
@@ -94,10 +97,13 @@ export default function QualifiedEducationScreen() {
                     </View>
                     <View style={badgeStyle(it.titolo_studio)}>
                       <Text style={styles.badgeText}>
-                        {it.titolo_studio === 'Diploma ISEF' ? 'ISEF' : 'Scienze Motorie'}
+                        {badgeLabel(it.titolo_studio)}
                       </Text>
                     </View>
                   </View>
+                  {it.titolo_studio === 'Studente Scienze Motorie' && !!it.titolo_studio_dettaglio && (
+                    <Text style={styles.yearLine}>🎓 {it.titolo_studio_dettaglio}</Text>
+                  )}
                   {!!it.email && <Text style={styles.contact}>✉️ {it.email}</Text>}
                   {!!it.phone && <Text style={styles.contact}>📞 {it.phone}</Text>}
                 </View>
@@ -139,6 +145,7 @@ const styles = StyleSheet.create({
   badgeIsef: { backgroundColor: '#FFF3E0', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3 },
   badgeText: { color: '#2E7D32', fontSize: 11, fontWeight: '700' },
   contact: { fontSize: 12, color: '#4B5563', marginTop: 4 },
+  yearLine: { fontSize: 12, color: '#1E3A8A', fontWeight: '700', marginTop: 4 },
   emptyBox: { alignItems: 'center', padding: 30 },
   emptyText: { fontSize: 14, color: '#6B7280', textAlign: 'center', marginTop: 12 },
   emptyHint: { fontSize: 12, color: '#9CA3AF', textAlign: 'center', marginTop: 8, lineHeight: 17 },

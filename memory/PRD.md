@@ -2463,3 +2463,13 @@ anche di stagioni passate). Frontend /admin/parents: interruttore "Mostra anche 
 stagioni passate" (ricarica con include_all) → così l'admin trova il vecchio account e lo elimina
 col pulsante Elimina esistente. Status None → trattato come 'approved' (default), quindi compare
 nella lista approvati. L'eliminazione effettiva va fatta sul sito live dopo deploy Vercel+Render.
+
+## 08/12/2026 — Titolo di studio atleti: aggiunta "Studente Scienze Motorie" + anno
+Richiesta: per atleti maggiorenni distinguere già laureati vs studenti di Scienze Motorie con anno.
+TitoloStudioField.tsx: nuovo prop showStudentOption (solo scheda atleta). Aggiunta voce
+"Studente Scienze Motorie" (⭐) che, se selezionata, mostra chip ANNO DI CORSO: Triennale 1°/2°/3°,
+Magistrale 1°/2° → salvato in titolo_studio_dettaglio. 'Laurea in Scienze Motorie' resta per i
+già laureati. Parenti invariati (no opzione studente).
+Backend /admin/qualified-education: QUALIFIED include ora anche "Studente Scienze Motorie".
+qualified-education.tsx: badge "ISEF"/"Laureato SM"/"Studente SM" + riga anno di corso. team-roster
+e filtri mostrano valore+dettaglio automaticamente. Richiede deploy Vercel+Render.
