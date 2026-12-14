@@ -126,6 +126,7 @@ export default function PaymentsHygieneScreen() {
                           <Text style={styles.recordMeta}>
                             {formatCurrency(r.amount)}{r.method ? ` · ${r.method}` : ''} · {r.paid ? 'Pagata' : 'Non pagata'}
                           </Text>
+                          {!!r.date && <Text style={styles.recordDate}>📅 {r.date}</Text>}
                         </View>
                         {canDelete ? (
                           <TouchableOpacity
@@ -183,6 +184,7 @@ const styles = StyleSheet.create({
   recordRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 6, gap: 8 },
   recordName: { fontSize: 13, color: '#333', fontWeight: '600' },
   recordMeta: { fontSize: 11, color: '#777', marginTop: 2 },
+  recordDate: { fontSize: 11, color: '#1E3A8A', fontWeight: '600', marginTop: 2 },
   delBtn: { backgroundColor: '#C62828', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8, minWidth: 74, alignItems: 'center' },
   delBtnText: { color: '#fff', fontWeight: '700', fontSize: 12 },
   keepBadge: { backgroundColor: '#E8F5E9', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },

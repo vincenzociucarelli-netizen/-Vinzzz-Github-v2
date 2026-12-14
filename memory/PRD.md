@@ -2486,3 +2486,13 @@ presente nell'archivio; per eliminazioni ANTECEDENTI al tracciamento resta il me
 NOTA diagnostica utente: i buchi 243/244/255/257 sono con ogni probabilità i record DUPLICATI
 (manuale+Stripe) rimossi di recente da 'Igiene dati pagamenti' → il numero ricevuta del duplicato
 resta come buco, è normale e i totali ora sono corretti. Richiede deploy Vercel+Render.
+
+## 08/12/2026 (agg.) — Igiene dati: data e metodo sulle righe + spiegazione doppioni
+Tipologia doppione più comune vista dall'utente: per una rata esiste 1 record PAGATO + 1 record
+NON PAGATO (stessa rata, stesso importo). Causa: alla registrazione dell'incasso è stato creato
+un NUOVO record pagato invece di marcare come pagata la rata programmata già esistente → resta il
+segnaposto non pagato. È corretto ELIMINARE il "Non pagata" (segnaposto) e tenere il "Pagata":
+non si perde denaro reale.
+Modifiche: get_payment_duplicates ora restituisce per ogni record 'date' (paid_date se pagata,
+altrimenti due_date; formato gg/mm/aaaa) e 'method'. payments-hygiene.tsx mostra 📅 data e metodo
+sotto ogni riga. Richiede deploy Vercel+Render.

@@ -18268,6 +18268,23 @@ async def get_payment_duplicates(current_user = Depends(get_current_user)):
                 continue
             groups.setdefault(key, []).append(p)
 
+        def _is_stripe_p(x):
+            return (x.get("payment_method") == "stripe") or bool(x.get("stripe_session_id"))
+
+        def _rec_date(p):
+            # Data visibile: se pagata usa paid_date, altrimenti la scadenza (due_date),
+            # poi fallback su registrazione/creazione. Formato gg/mm/aaaa.
+            d = (p.get("paid_date") if p.get("paid") else None) or p.get("due_date") \
+                or p.get("paid_date") or p.get("registration_date") or p.get("created_at")
+            if isinstance(d, datetime):
+                return d.strftime("%d/%m/%Y")
+            if isinstance(d, str) and len(d) >= 10:
+                try:
+                    return datetime.fromisoformat(d.replace("Z", "+00:00")).strftime("%d/%m/%Y")
+                except Exception:
+                    return d[:10]
+            return ""
+
         dup_groups = []
         for key in sorted(groups.keys()):
             plist = groups[key]
@@ -18287,6 +18304,8 @@ async def get_payment_duplicates(current_user = Depends(get_current_user)):
                     "amount": p.get("amount", 0),
                     "paid": bool(p.get("paid")),
                     "paid_amount": p.get("paid_amount", 0) or 0,
+                    "date": _rec_date(p),
+                    "method": "Stripe (carta)" if _is_stripe_p(p) else (p.get("payment_method") or ""),
                     "suggested_delete": p.get("id") != keep_id,
                 })
             dup_groups.append({
@@ -18340,6 +18359,7 @@ async def get_payment_duplicates(current_user = Depends(get_current_user)):
                     "paid": bool(p.get("paid")),
                     "paid_amount": p.get("paid_amount", 0) or 0,
                     "method": "Stripe (carta)" if _is_stripe(p) else (p.get("payment_method") or "manuale"),
+                    "date": _rec_date(p),
                     "suggested_delete": False,
                 })
             try:
