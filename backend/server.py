@@ -10049,15 +10049,17 @@ async def get_team_roster(team_id: str, current_user = Depends(get_current_user)
         "privacy_accepted": 1, "medical_certificate_verified": 1,
         "address": 1, "city": 1, "cap": 1, "postal_code": 1, "team_id": 1, "is_registered": 1,
         "is_trial": 1, "trial_sessions_count": 1, "place_of_birth": 1, "birth_place": 1,
-        "titolo_studio": 1, "titolo_studio_dettaglio": 1, "is_minor": 1,
+        "titolo_studio": 1, "titolo_studio_dettaglio": 1, "is_minor": 1, "phone_athlete": 1,
+        "phone_mother": 1, "phone_father": 1, "email": 1, "second_parent_email": 1,
     }
     aths = await db.athletes.find(_q, proj).to_list(5000)
 
-    pids = list({a.get("parent_id") for a in aths if a.get("parent_id")})
+    pids = list({a.get("parent_id") for a in aths if a.get("parent_id")}
+                | {a.get("second_parent_id") for a in aths if a.get("second_parent_id")})
     pmap = {}
     if pids:
-        parents = await db.users.find({"id": {"$in": pids}}, {"_id": 0, "id": 1, "full_name": 1}).to_list(5000)
-        pmap = {p["id"]: p.get("full_name", "") for p in parents}
+        parents = await db.users.find({"id": {"$in": pids}}, {"_id": 0, "id": 1, "full_name": 1, "phone": 1, "email": 1}).to_list(5000)
+        pmap = {p["id"]: {"name": p.get("full_name", ""), "phone": p.get("phone", "") or "", "email": p.get("email", "") or ""} for p in parents}
 
     today = now_it().replace(tzinfo=None).date()
 
@@ -10150,7 +10152,14 @@ async def get_team_roster(team_id: str, current_user = Depends(get_current_user)
             "address": a.get("address", "") or "",
             "city": a.get("city", "") or "",
             "cap": a.get("postal_code", "") or a.get("cap", "") or "",
-            "parent_name": pmap.get(a.get("parent_id"), ""),
+            "parent_name": (pmap.get(a.get("parent_id"), {}) or {}).get("name", ""),
+            # 🆕 08/12/2026 — Telefoni ed email per elenco telefonico (atleta + madre + padre)
+            "phone_athlete": a.get("phone_athlete", "") or "",
+            "phone_mother": a.get("phone_mother", "") or "",
+            "phone_father": a.get("phone_father", "") or "",
+            "email_athlete": a.get("email", "") or "",
+            "email_parent": ((pmap.get(a.get("parent_id"), {}) or {}).get("email", "")
+                             or a.get("second_parent_email", "") or ""),
             # 🆕 03/12/2026 — Titolo di studio (per filtro/colonna ed export)
             "titolo_studio": a.get("titolo_studio", "") or "",
             "titolo_studio_dettaglio": a.get("titolo_studio_dettaglio", "") or "",

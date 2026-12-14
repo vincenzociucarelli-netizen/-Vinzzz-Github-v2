@@ -2496,3 +2496,13 @@ non si perde denaro reale.
 Modifiche: get_payment_duplicates ora restituisce per ogni record 'date' (paid_date se pagata,
 altrimenti due_date; formato gg/mm/aaaa) e 'method'. payments-hygiene.tsx mostra 📅 data e metodo
 sotto ogni riga. Richiede deploy Vercel+Render.
+
+## 08/12/2026 (agg.) — Elenco per Squadra: colonne telefoni/email per rubrica
+Richiesta: rubrica telefonica per squadra o intera società. get_team_roster ora restituisce per
+ogni atleta: phone_athlete, phone_mother (Tel. Madre), phone_father (Tel. Padre), email_athlete
+(athlete.email), email_parent (email del genitore principale dall'account collegato, fallback
+second_parent_email). Campi reali dell'anagrafica atleta (phone_mother/phone_father/email).
+Frontend team-roster.tsx: nuove colonne selezionabili Tel. Atleta / Tel. Madre / Tel. Padre /
+Email Atleta / Email Genitore (incluse nell'export Excel). Verificato: l'endpoint ritorna i campi.
+Nota: l'errore "Impossibile eliminare il pagamento" era la regressione DELETE già corretta →
+sparirà dopo il redeploy su Render. Richiede deploy Vercel+Render.

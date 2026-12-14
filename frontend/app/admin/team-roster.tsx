@@ -30,6 +30,11 @@ interface RosterAthlete {
   city: string;
   cap: string;
   parent_name: string;
+  phone_athlete: string;
+  phone_mother: string;
+  phone_father: string;
+  email_athlete: string;
+  email_parent: string;
   titolo_studio: string;
   titolo_studio_dettaglio: string;
 }
@@ -56,6 +61,11 @@ const COLUMNS: ColumnDef[] = [
   { key: 'fiscal_code', label: 'Codice Fiscale', width: 160 },
   { key: 'status', label: 'Stato', width: 110 },
   { key: 'parent_name', label: 'Genitore', width: 160 },
+  { key: 'phone_athlete', label: 'Tel. Atleta', width: 130 },
+  { key: 'phone_mother', label: 'Tel. Madre', width: 130 },
+  { key: 'phone_father', label: 'Tel. Padre', width: 130 },
+  { key: 'email_athlete', label: 'Email Atleta', width: 200 },
+  { key: 'email_parent', label: 'Email Genitore', width: 200 },
   { key: 'titolo_studio', label: 'Titolo di studio', width: 200 },
 ];
 
@@ -217,6 +227,11 @@ export default function TeamRoster() {
       case 'fiscal_code': return a.fiscal_code || '—';
       case 'status': return statusLabel(a.status);
       case 'parent_name': return a.parent_name || '—';
+      case 'phone_athlete': return a.phone_athlete || '—';
+      case 'phone_mother': return a.phone_mother || '—';
+      case 'phone_father': return a.phone_father || '—';
+      case 'email_athlete': return a.email_athlete || '—';
+      case 'email_parent': return a.email_parent || '—';
       case 'titolo_studio': return a.titolo_studio ? (a.titolo_studio_dettaglio ? `${a.titolo_studio}: ${a.titolo_studio_dettaglio}` : a.titolo_studio) : '—';
       default: return '';
     }
