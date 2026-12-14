@@ -2473,3 +2473,16 @@ già laureati. Parenti invariati (no opzione studente).
 Backend /admin/qualified-education: QUALIFIED include ora anche "Studente Scienze Motorie".
 qualified-education.tsx: badge "ISEF"/"Laureato SM"/"Studente SM" + riga anno di corso. team-roster
 e filtri mostrano valore+dettaglio automaticamente. Richiede deploy Vercel+Render.
+
+## 08/12/2026 — Ricevute mancanti: fix regressione DELETE + tracciamento eliminazioni
+REGRESSIONE CORRETTA: un mio edit precedente (inserimento endpoint push) aveva rimosso il
+decoratore @api_router.delete("/payments/{payment_id}") → la rotta di eliminazione pagamento era
+sparita. Ripristinata (verificato in openapi.json).
+Nuovo: delete_payment ora ARCHIVIA il pagamento in db.payment_deletions (receipt_number, atleta,
+importo, data, metodo, deleted_by, deleted_at, reason) PRIMA di eliminare; accetta ?reason=.
+La pulizia duplicati (payments-hygiene) passa reason='duplicato rimosso da Igiene dati'.
+/admin/prima-nota/gaps: per i buchi 'eliminato' ora mostra chi/quando/importo/atleta/motivo se
+presente nell'archivio; per eliminazioni ANTECEDENTI al tracciamento resta il messaggio generico.
+NOTA diagnostica utente: i buchi 243/244/255/257 sono con ogni probabilità i record DUPLICATI
+(manuale+Stripe) rimossi di recente da 'Igiene dati pagamenti' → il numero ricevuta del duplicato
+resta come buco, è normale e i totali ora sono corretti. Richiede deploy Vercel+Render.

@@ -18184,15 +18184,41 @@ async def admin_qualified_education(current_user=Depends(get_current_user)):
     items.sort(key=lambda x: (x.get("titolo_studio") or "", x.get("name") or ""))
     return {"count": len(items), "items": items}
 
-async def delete_payment(payment_id: str, current_user = Depends(get_current_user)):
-    """Delete a payment record (admin only)"""
+@api_router.delete("/payments/{payment_id}")
+async def delete_payment(payment_id: str, reason: str = "", current_user = Depends(get_current_user)):
+    """Delete a payment record (admin only).
+    🆕 08/12/2026 — Archivia il pagamento eliminato in `payment_deletions` (con chi/quando/motivo)
+    così la diagnostica 'Numeri di ricevuta mancanti' può spiegare ogni buco."""
     if current_user["role"] != UserRole.ADMIN:
         raise HTTPException(status_code=403, detail="Solo admin può eliminare pagamenti")
     
     payment = await db.payments.find_one({"id": payment_id})
     if not payment:
         raise HTTPException(status_code=404, detail="Pagamento non trovato")
-    
+
+    # Archivia PRIMA di eliminare (per audit / spiegazione buchi ricevute)
+    try:
+        ath = await db.athletes.find_one({"id": payment.get("athlete_id", "")}, {"_id": 0, "first_name": 1, "last_name": 1})
+        ath_name = (f"{(ath or {}).get('last_name','')} {(ath or {}).get('first_name','')}".strip()) if ath else ""
+        await db.payment_deletions.insert_one({
+            "payment_id": payment.get("id"),
+            "receipt_number": payment.get("receipt_number"),
+            "athlete_id": payment.get("athlete_id"),
+            "athlete_name": ath_name,
+            "society_id": payment.get("society_id") or current_user.get("society_id"),
+            "amount": payment.get("amount"),
+            "paid_amount": payment.get("paid_amount"),
+            "paid_date": payment.get("paid_date"),
+            "description": payment.get("description"),
+            "payment_method": payment.get("payment_method"),
+            "reason": (reason or "").strip() or "eliminazione manuale",
+            "deleted_by_id": current_user.get("id"),
+            "deleted_by_name": current_user.get("full_name") or current_user.get("email"),
+            "deleted_at": datetime.now(timezone.utc),
+        })
+    except Exception as _e:
+        logging.warning(f"payment_deletions archive failed: {_e}")
+
     await db.payments.delete_one({"id": payment_id})
     
     return {"message": "Pagamento eliminato"}
@@ -40895,7 +40921,26 @@ async def prima_nota_gaps(current_user = Depends(get_current_user)):
             else:
                 gaps.append({"number": rn, "n": n, "status": "orfano", "detail": "Pagamento orfano: atleta collegato eliminato"})
         else:
-            gaps.append({"number": rn, "n": n, "status": "eliminato", "detail": "Ricevuta non più presente: pagamento eliminato"})
+            # 🆕 08/12/2026 — Cerca nell'archivio eliminazioni per spiegare il buco
+            dl = await db.payment_deletions.find_one({"receipt_number": rn}, {"_id": 0})
+            if dl:
+                da = dl.get("deleted_at")
+                da_str = da.strftime("%d/%m/%Y") if isinstance(da, datetime) else ""
+                who = dl.get("deleted_by_name") or ""
+                amt = dl.get("amount")
+                amt_str = f" di € {float(amt):.2f}" if isinstance(amt, (int, float)) else ""
+                detail = (
+                    f"Pagamento{amt_str} di {dl.get('athlete_name') or 'atleta'} eliminato"
+                    + (f" il {da_str}" if da_str else "")
+                    + (f" da {who}" if who else "")
+                    + (f" — motivo: {dl.get('reason')}" if dl.get("reason") else "")
+                )
+                gaps.append({"number": rn, "n": n, "status": "eliminato", "detail": detail,
+                             "athlete_name": dl.get("athlete_name"), "amount": amt,
+                             "reason": dl.get("reason"), "deleted_by": who, "deleted_at": da_str})
+            else:
+                gaps.append({"number": rn, "n": n, "status": "eliminato",
+                             "detail": "Ricevuta non più presente: pagamento eliminato (prima dell'introduzione del tracciamento)"})
     return {"prefix": prefix, "max": mx, "count_present": len(nums), "gaps": gaps}
 
 

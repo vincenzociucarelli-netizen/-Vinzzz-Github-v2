@@ -53,7 +53,7 @@ export default function PaymentsHygieneScreen() {
   const doDelete = async (paymentId: string) => {
     setDeletingId(paymentId);
     try {
-      await api.delete(`/payments/${paymentId}`);
+      await api.delete(`/payments/${paymentId}`, { params: { reason: 'duplicato rimosso da Igiene dati' } });
       await load();
     } catch (e) {
       console.error('Errore eliminazione pagamento:', e);
