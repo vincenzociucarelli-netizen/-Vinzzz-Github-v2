@@ -17,6 +17,7 @@ import {
 
 const ROLE_LABEL: Record<string, string> = { coach: 'Coach', dirigente: 'Dirigente', collaboratore: 'Collaboratore', athlete: 'Atleta' };
 const eur = (n: any) => `€${Number(n || 0).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const MESI_ABBR = ['', 'gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
 
 export default function Commercialista() {
   const router = useRouter();
@@ -27,6 +28,7 @@ export default function Commercialista() {
   const [loading, setLoading] = useState(false);
   const [summary, setSummary] = useState<any>(null);
   const [society, setSociety] = useState<{ name: string; logo: string | null }>({ name: '', logo: null });
+  const [seasonMonths, setSeasonMonths] = useState<{ start: number; end: number }>({ start: 7, end: 6 });
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const [emailModal, setEmailModal] = useState(false);
@@ -111,6 +113,10 @@ export default function Commercialista() {
       ]);
       setSummary(sum.data);
       setSociety({ name: soc.data?.name || '', logo: soc.data?.logo || null });
+      setSeasonMonths({
+        start: Number(soc.data?.season_start_month) || 7,
+        end: Number(soc.data?.season_end_month) || 6,
+      });
       if (saved && !accEmail) setAccEmail(saved);
     } catch {
       showAlert('Errore', 'Caricamento non riuscito.');
@@ -127,7 +133,9 @@ export default function Commercialista() {
       anagrafica: d.anagrafica,
       receipts: d.receipts,
       totals: d.totals,
-      scopeLabel: scope === 'season' ? `Stagione ${year}/${parseInt(year, 10) + 1}` : `Anno ${year}`,
+      scopeLabel: scope === 'season'
+        ? (seasonMonths.start <= seasonMonths.end ? `Stagione ${year}` : `Stagione ${year}/${parseInt(year, 10) + 1}`)
+        : `Anno ${year}`,
       fileName: `fascicolo_${(d.anagrafica.full_name || 'persona').replace(/[^a-zA-Z0-9]+/g, '_')}`,
     };
   };
@@ -214,7 +222,7 @@ export default function Commercialista() {
           <View style={styles.toggleRow}>
             {(['year', 'season'] as const).map(s => (
               <TouchableOpacity key={s} style={[styles.toggleBtn, scope === s && styles.toggleBtnOn]} onPress={() => setScope(s)}>
-                <Text style={[styles.toggleText, scope === s && styles.toggleTextOn]}>{s === 'year' ? 'Anno solare (CU)' : 'Stagione (set–ago)'}</Text>
+                <Text style={[styles.toggleText, scope === s && styles.toggleTextOn]}>{s === 'year' ? 'Anno solare (CU)' : `Stagione (${MESI_ABBR[seasonMonths.start] || ''}–${MESI_ABBR[seasonMonths.end] || ''})`}</Text>
               </TouchableOpacity>
             ))}
           </View>

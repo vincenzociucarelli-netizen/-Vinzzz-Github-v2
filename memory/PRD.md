@@ -2506,3 +2506,12 @@ Frontend team-roster.tsx: nuove colonne selezionabili Tel. Atleta / Tel. Madre /
 Email Atleta / Email Genitore (incluse nell'export Excel). Verificato: l'endpoint ritorna i campi.
 Nota: l'errore "Impossibile eliminare il pagamento" era la regressione DELETE già corretta →
 sparirà dopo il redeploy su Render. Richiede deploy Vercel+Render.
+
+## 11/12/2026 — Commercialista: periodo "Stagione" usa le date configurate (non più set-ago)
+Richiesta: il fascicolo "Stagione" deve usare le date stagione impostate in Altre Impostazioni
+(1/7→30/6), non il fisso settembre-agosto.
+Backend commercialista_fascicolo (scope='season'): legge settings society (season_start_month/
+season_end_month). Se start<=end → stesso anno (mesi start..end); se start>end (a cavallo, es. 7→6)
+→ {year, month>=start} OR {year+1, month<=end}. Default 7/6.
+Frontend commercialista.tsx: toggle etichetta dinamica "Stagione (lug–giu)" dai mesi di
+/settings/society; scopeLabel coerente (anno singolo o anno/anno+1). Richiede deploy Vercel+Render.

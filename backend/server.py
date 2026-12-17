@@ -23701,7 +23701,7 @@ async def commercialista_fascicolo(user_role: str, user_id: str, year: int,
                                    scope: str = "year", current_user = Depends(get_current_user)):
     """Dati per il fascicolo personale (PDF lato app): anagrafica, accordo,
     dichiarazioni (pregresso/previdenza) e quietanze del periodo.
-    scope: 'year' (anno solare) | 'season' (set–ago)."""
+    scope: 'year' (anno solare) | 'season' (stagione sportiva configurata in Altre Impostazioni)."""
     if current_user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Solo admin")
     if user_role not in ROLE_RECEIPT_MAP:
@@ -23709,11 +23709,21 @@ async def commercialista_fascicolo(user_role: str, user_id: str, year: int,
     coll, idf = ROLE_RECEIPT_MAP[user_role]
     ana = await _commercialista_anagrafica(user_role, user_id)
     if scope == "season":
-        # stagione sportiva: set(anno) → ago(anno+1)
-        cur = db[coll].find({idf: user_id, "$or": [
-            {"year": year, "month": {"$gte": 9}},
-            {"year": year + 1, "month": {"$lte": 8}},
-        ]})
+        # 🆕 11/12/2026 — Stagione sportiva basata sulle date configurate dalla società
+        # (Altre Impostazioni: season_start_month/day, season_end_month/day). Default 7→6 (lug–giu).
+        society_id = current_user.get("society_id")
+        settings = await db.settings.find_one({"type": "society", "society_id": society_id}) if society_id else await db.settings.find_one({"type": "society"})
+        s_month = int((settings or {}).get("season_start_month", 7) or 7)
+        e_month = int((settings or {}).get("season_end_month", 6) or 6)
+        if s_month <= e_month:
+            # stagione contenuta nello stesso anno solare
+            cur = db[coll].find({idf: user_id, "year": year, "month": {"$gte": s_month, "$lte": e_month}})
+        else:
+            # stagione a cavallo d'anno (es. 1/7 → 30/6): da s_month di 'year' a e_month di 'year+1'
+            cur = db[coll].find({idf: user_id, "$or": [
+                {"year": year, "month": {"$gte": s_month}},
+                {"year": year + 1, "month": {"$lte": e_month}},
+            ]})
     else:
         cur = db[coll].find({idf: user_id, "year": year})
     receipts = []
