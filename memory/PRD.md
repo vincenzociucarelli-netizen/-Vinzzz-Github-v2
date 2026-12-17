@@ -2515,3 +2515,11 @@ season_end_month). Se start<=end → stesso anno (mesi start..end); se start>end
 → {year, month>=start} OR {year+1, month<=end}. Default 7/6.
 Frontend commercialista.tsx: toggle etichetta dinamica "Stagione (lug–giu)" dai mesi di
 /settings/society; scopeLabel coerente (anno singolo o anno/anno+1). Richiede deploy Vercel+Render.
+
+## 11/12/2026 — Fix toggle "Atleta di test" che non si attivava
+Sintomo: lo switch "🧪 Atleta di test" (scheda atleta → Compensi) non cambiava stato.
+Causa: GET /athletes/{id} fa `return Athlete(**athlete)`; il modello Athlete NON aveva il campo
+is_test_user → veniva scartato dalla risposta, quindi lo switch (value={athlete.is_test_user})
+restava sempre OFF nonostante il PATCH /admin/athletes/{id}/test-flag salvasse il valore.
+Fix: aggiunto is_test_user: Optional[bool] al modello Athlete. Verificato: PATCH true → GET
+restituisce is_test_user=True. Solo backend → richiede redeploy Render.

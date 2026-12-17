@@ -1018,6 +1018,8 @@ class Athlete(BaseModel):
     # 🆕 03/12/2026 — Titolo di studio (atleti maggiorenni)
     titolo_studio: Optional[str] = None  # es. "Laurea in Scienze Motorie", "Diploma ISEF", ...
     titolo_studio_dettaglio: Optional[str] = None  # dettaglio per "Altra laurea"/"Altro"
+    # 🆕 11/12/2026 — Atleta di test: escluso da report commercialista/Prima Nota/quietanze
+    is_test_user: Optional[bool] = None
     gender: Optional[str] = None  # M or F - for Codice Fiscale calculation
     is_minor: bool = False  # Default to adult
     fiscal_code: Optional[str] = None  # Codice fiscale atleta
