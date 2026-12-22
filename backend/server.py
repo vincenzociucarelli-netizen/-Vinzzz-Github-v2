@@ -1037,6 +1037,7 @@ class Athlete(BaseModel):
     tax_payer_last_name: Optional[str] = None  # Cognome genitore detrazione
     tax_payer_first_name: Optional[str] = None  # Nome genitore detrazione
     tax_payer_fiscal_code: Optional[str] = None  # CF genitore detrazione
+    tax_share_50: Optional[bool] = False  # 🆕 22/12/2026 — Quota spettante 50% (genitori separati)
     # Squadra e stato
     team_id: Optional[str] = None  # Squadra principale (optional for adult registration) — LEGACY, sync from team_ids[0]
     team_id_2: Optional[str] = None  # Seconda squadra (opzionale) — LEGACY, sync from team_ids[1]
@@ -1212,6 +1213,7 @@ class AthleteUpdate(BaseModel):
     tax_payer_last_name: Optional[str] = None
     tax_payer_first_name: Optional[str] = None
     tax_payer_fiscal_code: Optional[str] = None
+    tax_share_50: Optional[bool] = None
     privacy_accepted: Optional[bool] = None
     privacy_accepted_date: Optional[str] = None
     image_consent: Optional[bool] = None
@@ -14264,6 +14266,8 @@ async def update_athlete(athlete_id: str, update_data: AthleteUpdate, current_us
         update_dict["tax_payer_first_name"] = update_data.tax_payer_first_name
     if update_data.tax_payer_fiscal_code is not None:
         update_dict["tax_payer_fiscal_code"] = update_data.tax_payer_fiscal_code
+    if update_data.tax_share_50 is not None:
+        update_dict["tax_share_50"] = update_data.tax_share_50
     if update_data.team_id is not None:
         # Verify team exists
         team = await db.teams.find_one({"id": update_data.team_id})
@@ -18954,6 +18958,7 @@ async def get_fiscal_receipt_data(athlete_id: str, current_user = Depends(get_cu
             "first_name": athlete.get("tax_payer_first_name") or "",
             "last_name": athlete.get("tax_payer_last_name") or "",
             "fiscal_code": athlete.get("tax_payer_fiscal_code") or "",
+            "share_50": bool(athlete.get("tax_share_50")),
         },
         "society": {
             "name": society.get("name") or society.get("ragione_sociale", "SOCIETÀ SPORTIVA") if society else "SOCIETÀ SPORTIVA",

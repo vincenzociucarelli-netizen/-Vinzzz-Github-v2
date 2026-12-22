@@ -999,14 +999,15 @@ export default function AdminAthleteDetail() {
         birth_province: editData.birth_province || null,
         country_of_birth: editData.country_of_birth || DEFAULT_COUNTRY,
         fiscal_code: editData.fiscal_code || null,
-        email: editData.email || null,
-        phone_athlete: editData.phone_athlete || null,
-        phone_mother: editData.phone_mother || null,
-        phone_father: editData.phone_father || null,
-        address: editData.address || null,
-        postal_code: editData.postal_code || null,
-        city: editData.city || null,
-        province: editData.province || null,
+        // 22/12/2026 — '' (non null) per permettere la cancellazione: il backend ignora i null
+        email: (editData.email || '').trim(),
+        phone_athlete: (editData.phone_athlete || '').trim(),
+        phone_mother: (editData.phone_mother || '').trim(),
+        phone_father: (editData.phone_father || '').trim(),
+        address: (editData.address || '').trim(),
+        postal_code: (editData.postal_code || '').trim(),
+        city: (editData.city || '').trim(),
+        province: (editData.province || '').trim(),
         discount_amount: parseFloat(editData.discount_amount) || 0,
         discount_note: editData.discount_note || null,
         // Technical data
@@ -1918,6 +1919,7 @@ export default function AdminAthleteDetail() {
           first_name: (athlete as any).tax_payer_first_name || '',
           last_name: (athlete as any).tax_payer_last_name || '',
           fiscal_code: (athlete as any).tax_payer_fiscal_code || '',
+          share_50: !!(athlete as any).tax_share_50,
         },
         society: {
           name: societyData?.ragione_sociale || societyData?.society_name || societyData?.name || 'Società Sportiva',
@@ -3097,6 +3099,7 @@ export default function AdminAthleteDetail() {
                   <Text style={styles.inputLabel}>Email</Text>
                   <TextInput
                     style={styles.input}
+                    testID="admin-edit-email-input"
                     value={editData.email}
                     onChangeText={(t) => setEditData({...editData, email: t.toLowerCase()})}
                     keyboardType="email-address"
@@ -3105,6 +3108,7 @@ export default function AdminAthleteDetail() {
                   <Text style={styles.inputLabel}>Tel. Atleta</Text>
                   <TextInput
                     style={styles.input}
+                    testID="admin-edit-phone-athlete-input"
                     value={editData.phone_athlete}
                     onChangeText={(t) => setEditData({...editData, phone_athlete: t})}
                     keyboardType="phone-pad"
@@ -3112,6 +3116,7 @@ export default function AdminAthleteDetail() {
                   <Text style={styles.inputLabel}>Tel. Madre</Text>
                   <TextInput
                     style={styles.input}
+                    testID="admin-edit-phone-mother-input"
                     value={editData.phone_mother}
                     onChangeText={(t) => setEditData({...editData, phone_mother: t})}
                     keyboardType="phone-pad"
@@ -3119,6 +3124,7 @@ export default function AdminAthleteDetail() {
                   <Text style={styles.inputLabel}>Tel. Padre</Text>
                   <TextInput
                     style={styles.input}
+                    testID="admin-edit-phone-father-input"
                     value={editData.phone_father}
                     onChangeText={(t) => setEditData({...editData, phone_father: t})}
                     keyboardType="phone-pad"
@@ -3141,6 +3147,7 @@ export default function AdminAthleteDetail() {
                   <Text style={styles.inputLabel}>Indirizzo</Text>
                   <TextInput
                     style={styles.input}
+                    testID="admin-edit-address-input"
                     value={editData.address}
                     onChangeText={(t) => setEditData({...editData, address: t})}
                   />
@@ -3149,6 +3156,7 @@ export default function AdminAthleteDetail() {
                       <Text style={styles.inputLabel}>CAP</Text>
                       <TextInput
                         style={styles.input}
+                        testID="admin-edit-postal-code-input"
                         value={editData.postal_code}
                         onChangeText={(t) => setEditData({...editData, postal_code: t})}
                         keyboardType="number-pad"
@@ -3159,6 +3167,7 @@ export default function AdminAthleteDetail() {
                       <Text style={styles.inputLabel}>Città</Text>
                       <TextInput
                         style={styles.input}
+                        testID="admin-edit-city-input"
                         value={editData.city}
                         onChangeText={(t) => setEditData({...editData, city: t.toUpperCase()})}
                         autoCapitalize="characters"
@@ -3168,6 +3177,7 @@ export default function AdminAthleteDetail() {
                   <Text style={styles.inputLabel}>Provincia (2 lettere)</Text>
                   <TextInput
                     style={[styles.input, { maxWidth: 120 }]}
+                    testID="admin-edit-province-input"
                     value={editData.province}
                     onChangeText={(t) => setEditData({...editData, province: t.toUpperCase().slice(0, 2)})}
                     maxLength={2}
@@ -3687,6 +3697,12 @@ export default function AdminAthleteDetail() {
                         <Text style={[styles.value, { fontFamily: 'monospace' }]}>{taxPayerCF}</Text>
                       </View>
                     </>
+                  )}
+                  {(athlete as any).tax_share_50 && (
+                    <View style={styles.infoRow}>
+                      <Text style={styles.label}>Quota</Text>
+                      <Text style={styles.value}>Quota spettante 50%</Text>
+                    </View>
                   )}
                 </View>
               );

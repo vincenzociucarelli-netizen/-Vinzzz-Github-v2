@@ -295,6 +295,7 @@ export default function AthleteDetail() {
     tax_payer_last_name: '',
     tax_payer_first_name: '',
     tax_payer_fiscal_code: '',
+    tax_share_50: false,
     team_id: '',
   });
   const [savingEdit, setSavingEdit] = useState(false);
@@ -1646,6 +1647,7 @@ export default function AthleteDetail() {
       tax_payer_last_name: athlete.tax_payer_last_name || '',
       tax_payer_first_name: athlete.tax_payer_first_name || '',
       tax_payer_fiscal_code: athlete.tax_payer_fiscal_code || '',
+      tax_share_50: !!(athlete as any).tax_share_50,
       team_id: athlete.team_id || '',
     });
     setEditModalVisible(true);
@@ -1667,15 +1669,18 @@ export default function AthleteDetail() {
         birth_place: editData.birth_place || null,
         birth_province: editData.birth_province || null,
         country_of_birth: editData.country_of_birth || 'Italia',
-        address: editData.address || null,
-        city: editData.city || null,
-        postal_code: editData.postal_code || null,
-        province: editData.province || null,
-        phone_athlete: editData.phone_athlete || null,
-        phone_father: editData.phone_father || null,
-        phone_mother: editData.phone_mother || null,
-        email: editData.email || null,
-        second_parent_email: editData.second_parent_email || null,
+        // 22/12/2026 — '' (non null) per permettere la cancellazione: il backend ignora i null
+        address: (editData.address || '').trim(),
+        city: (editData.city || '').trim(),
+        postal_code: (editData.postal_code || '').trim(),
+        province: (editData.province || '').trim(),
+        phone_athlete: (editData.phone_athlete || '').trim(),
+        phone_father: (editData.phone_father || '').trim(),
+        phone_mother: (editData.phone_mother || '').trim(),
+        email: (editData.email || '').trim(),
+        // '' solo se prima esisteva (cancellazione voluta); altrimenti null per non scollegare il 2° genitore
+        second_parent_email: (editData.second_parent_email || '').trim() || (athlete?.second_parent_email ? '' : null),
+        tax_share_50: !!editData.tax_share_50,
         // Stringa vuota (non null) così il backend cancella davvero i dati detrazione
         tax_payer_last_name: (editData.tax_payer_last_name || '').trim(),
         tax_payer_first_name: (editData.tax_payer_first_name || '').trim(),
@@ -1919,7 +1924,7 @@ export default function AthleteDetail() {
             <Text style={styles.cardTitle}>Dati Anagrafici</Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
               {dataUnlocked && (
-                <TouchableOpacity onPress={openEditModal}>
+                <TouchableOpacity testID="edit-athlete-data-btn" onPress={openEditModal}>
                   <Ionicons name="create-outline" size={20} color="#007AFF" />
                 </TouchableOpacity>
               )}
@@ -2054,6 +2059,13 @@ export default function AthleteDetail() {
               <Text style={styles.dataLabel}>Codice Fiscale</Text>
               <Text style={styles.dataValue}>{maskData(athlete.tax_payer_fiscal_code)}</Text>
             </View>
+
+            {(athlete as any).tax_share_50 && (
+              <View style={styles.dataRow}>
+                <Text style={styles.dataLabel}>Quota</Text>
+                <Text style={styles.dataValue}>Quota spettante 50%</Text>
+              </View>
+            )}
           </View>
         </View>
 
@@ -4131,6 +4143,7 @@ export default function AthleteDetail() {
               <Text style={styles.inputLabel}>Indirizzo</Text>
               <TextInput
                 style={styles.textInput}
+                testID="edit-address-input"
                 value={editData.address}
                 onChangeText={(text) => setEditData({...editData, address: text.toUpperCase()})}
                 autoCapitalize="characters"
@@ -4140,6 +4153,7 @@ export default function AthleteDetail() {
               <Text style={styles.inputLabel}>Città</Text>
               <TextInput
                 style={styles.textInput}
+                testID="edit-city-input"
                 value={editData.city}
                 onChangeText={(text) => setEditData({...editData, city: text.toUpperCase()})}
                 autoCapitalize="characters"
@@ -4151,6 +4165,7 @@ export default function AthleteDetail() {
                   <Text style={styles.inputLabel}>CAP</Text>
                   <TextInput
                     style={styles.textInput}
+                    testID="edit-postal-code-input"
                     value={editData.postal_code}
                     onChangeText={(text) => setEditData({...editData, postal_code: text})}
                     keyboardType="number-pad"
@@ -4162,6 +4177,7 @@ export default function AthleteDetail() {
                   <Text style={styles.inputLabel}>Provincia</Text>
                   <TextInput
                     style={styles.textInput}
+                    testID="edit-province-input"
                     value={editData.province}
                     onChangeText={(text) => setEditData({...editData, province: text.toUpperCase()})}
                     autoCapitalize="characters"
@@ -4174,6 +4190,7 @@ export default function AthleteDetail() {
               <Text style={styles.inputLabel}>Tel. Atleta</Text>
               <TextInput
                 style={styles.textInput}
+                testID="edit-phone-athlete-input"
                 value={editData.phone_athlete}
                 onChangeText={(text) => setEditData({...editData, phone_athlete: text})}
                 keyboardType="phone-pad"
@@ -4183,6 +4200,7 @@ export default function AthleteDetail() {
               <Text style={styles.inputLabel}>Tel. Padre</Text>
               <TextInput
                 style={styles.textInput}
+                testID="edit-phone-father-input"
                 value={editData.phone_father}
                 onChangeText={(text) => setEditData({...editData, phone_father: text})}
                 keyboardType="phone-pad"
@@ -4191,6 +4209,7 @@ export default function AthleteDetail() {
               <Text style={styles.inputLabel}>Tel. Madre</Text>
               <TextInput
                 style={styles.textInput}
+                testID="edit-phone-mother-input"
                 value={editData.phone_mother}
                 onChangeText={(text) => setEditData({...editData, phone_mother: text})}
                 keyboardType="phone-pad"
@@ -4199,6 +4218,7 @@ export default function AthleteDetail() {
               <Text style={styles.inputLabel}>Email</Text>
               <TextInput
                 style={styles.textInput}
+                testID="edit-email-input"
                 value={editData.email}
                 onChangeText={(text) => setEditData({...editData, email: text.toLowerCase()})}
                 keyboardType="email-address"
@@ -4251,6 +4271,20 @@ export default function AthleteDetail() {
                 placeholderTextColor="#aaa"
                 returnKeyType="done"
               />
+
+              <TouchableOpacity
+                testID="tax-share-50-toggle"
+                style={{ flexDirection: 'row', alignItems: 'center', marginTop: 16, minHeight: 44 }}
+                onPress={() => setEditData({ ...editData, tax_share_50: !editData.tax_share_50 })}
+              >
+                <View style={{ width: 24, height: 24, borderRadius: 4, borderWidth: 2, borderColor: '#1976D2', backgroundColor: editData.tax_share_50 ? '#1976D2' : 'transparent', alignItems: 'center', justifyContent: 'center', marginRight: 10 }}>
+                  {editData.tax_share_50 && <Text style={{ color: '#fff', fontWeight: '700' }}>✓</Text>}
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 14, fontWeight: '600', color: '#333' }}>Quota spettante 50%</Text>
+                  <Text style={{ fontSize: 12, color: '#666' }}>Per genitori separati: l'attestato riporterà "Quota spettante 50%"</Text>
+                </View>
+              </TouchableOpacity>
             </ScrollView>
 
             <View style={styles.editModalButtons}>
@@ -4263,6 +4297,7 @@ export default function AthleteDetail() {
 
               <TouchableOpacity
                 style={[styles.button, styles.buttonPrimary, styles.modalButton]}
+                testID="edit-modal-save-btn"
                 onPress={handleSaveEdit}
                 disabled={savingEdit}
               >

@@ -1,0 +1,37 @@
+{
+  "summary": "Tested the 'Quota spettante 50%' flag (tax_share_50), clearing contact/address fields and the fiscal receipt (attestato) without fallback to the linked parent. Backend: 8/8 pytest pass. Frontend, parent: the edit modal has the tax-share-50-toggle. Saving shows the 'Quota: Quota spettante 50%' row, and unchecking removes it. Clearing address/city/CAP/province/phone/email persists. Frontend, admin: the 'Genitore Detraente Fiscale' card shows the Quota row when the flag is true. Clearing email/3 phones/address/CAP/city/province persists after reload. generateReceiptHTML (run with node/sucrase) prints 'Quota spettante 50%' only when share_50 is true, plus 3 blank underlined lines when the detraction fields are empty. No bugs found in the requested scope.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/payments/{athlete_id}/fiscal-receipt", "issue": "GET has a write side effect: it backfills receipt_number on paid payments that have none. This is existing behaviour, not a regression, but a read endpoint that mutates data is worth knowing about."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "parent/athlete/[id] + admin/athlete/[id]", "issues": ["Existing behaviour: both edit saves always send full_name = `${last_name} ${first_name}`. On the test athlete, first_name/last_name were out of sync with full_name ('AGG'/'VIA-TEAMIDS' vs 'BUCAIONI STELLA TEST'), so any save overwrote full_name. I restored it. This is a data-quality issue on the test record, not a regression."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_tax_share_50_and_clear_fields.py", "/app/test_reports/pytest/pytest_tax_share_50.xml"],
+  "action_items": [
+    "Optional: the parent modal now sends second_parent_email='' when the field is empty, which sets second_parent_id=None on the backend. If any athlete has second_parent_id linked but no second_parent_email stored, a parent save will unlink the second parent. In the current DB, the only code path that sets second_parent_id also requires the email, so the risk is low. Consider sending second_parent_email only when it changes."
+  ],
+  "critical_code_review_comments": [
+    "Backend update handler correctly stores '' for the clearable fields and ignores None. tax_share_50 is Optional[bool] and None leaves it unchanged (verified).",
+    "fiscal-receipt parent block now uses only the athlete's tax_payer_* fields and has no fallback (verified via the API with the athlete linked to a parent: names come back empty, not Armida's).",
+    "The admin edit form has no tax_share_50 toggle; it is display-only. This matches the requirement that the parent sets it. The admin receipt builder passes share_50 correctly (admin/[id].tsx:1922).",
+    "server.py (46k lines), parent/[id].tsx (5.7k) and admin/[id].tsx (7.7k) are far over the 700-line guideline."
+  ],
+  "updated_files": [
+    "/app/frontend/app/parent/athlete/[id].tsx (testIDs only: edit-athlete-data-btn, edit-modal-save-btn, edit-{address,city,postal-code,province,phone-athlete,phone-father,phone-mother,email}-input)",
+    "/app/frontend/app/admin/athlete/[id].tsx (testIDs only: admin-edit-{...}-input)",
+    "/app/backend/tests/test_tax_share_50_and_clear_fields.py (new)"
+  ],
+  "success_rate": {"backend": "100% (8/8)", "frontend": "100% (parent toggle on/off, parent clear fields, admin Quota row, admin clear fields, receipt HTML)"},
+  "seed_data_creation": "None. To test the parent UI, athlete c0555a97927f4054ae84b1c9 was temporarily linked to armida (parent_id) because armida has no linked athletes in this DB (MAURI LENA no longer exists). Afterwards I removed parent_id and restored full_name 'BUCAIONI STELLA TEST', contacts/address, tax_share_50=false and the empty tax_payer_* fields. Side effect: the keys second_parent_email/second_parent_id now exist on that athlete with null values (they were absent before).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "The web preview appears to serve a static build (expo.err.log shows `serve`), so new testIDs added in source only show up after a rebuild. Parent edit pencil: Anagrafica tab -> pencil next to 'Dati Anagrafici'. Admin: login goes to /select-role; open /admin/athlete/{id} -> Anagrafica tab -> athlete-edit-toggle -> athlete-floating-save-btn. Inputs can be found via the label xpath //div[text()='Label']/following::input[1]. Armida currently has 0 linked athletes."
+}

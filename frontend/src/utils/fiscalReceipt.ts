@@ -29,6 +29,7 @@ interface ParentData {
   first_name: string;
   last_name: string;
   fiscal_code?: string;
+  share_50?: boolean; // 🆕 22/12/2026 — genitori separati: quota spettante 50%
   address?: string;
   postal_code?: string;
   city?: string;
@@ -219,6 +220,7 @@ export const generateReceiptHTML = (data: ReceiptData): string => {
           <span><b>Nome:</b> ${data.parent.first_name || '<span style="display:inline-block;width:120px;border-bottom:1px solid #999;">&nbsp;</span>'}</span>
           <span><b>Cod. Fisc.:</b> ${data.parent.fiscal_code || '<span style="display:inline-block;width:180px;border-bottom:1px solid #999;">&nbsp;</span>'}</span>
         </div>
+        ${data.parent.share_50 ? '<div class="box-row" style="margin-top: 4px;"><span><b>Quota spettante 50%</b></span></div>' : ''}
       </div>
 
       <div class="amount-section">
