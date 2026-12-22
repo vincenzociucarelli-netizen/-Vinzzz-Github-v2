@@ -1676,9 +1676,10 @@ export default function AthleteDetail() {
         phone_mother: editData.phone_mother || null,
         email: editData.email || null,
         second_parent_email: editData.second_parent_email || null,
-        tax_payer_last_name: editData.tax_payer_last_name || null,
-        tax_payer_first_name: editData.tax_payer_first_name || null,
-        tax_payer_fiscal_code: editData.tax_payer_fiscal_code || null,
+        // Stringa vuota (non null) così il backend cancella davvero i dati detrazione
+        tax_payer_last_name: (editData.tax_payer_last_name || '').trim(),
+        tax_payer_first_name: (editData.tax_payer_first_name || '').trim(),
+        tax_payer_fiscal_code: (editData.tax_payer_fiscal_code || '').trim(),
         team_id: editData.team_id || null,
       });
 

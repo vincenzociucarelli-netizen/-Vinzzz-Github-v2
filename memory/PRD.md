@@ -2523,3 +2523,6 @@ is_test_user → veniva scartato dalla risposta, quindi lo switch (value={athlet
 restava sempre OFF nonostante il PATCH /admin/athletes/{id}/test-flag salvasse il valore.
 Fix: aggiunto is_test_user: Optional[bool] al modello Athlete. Verificato: PATCH true → GET
 restituisce is_test_user=True. Solo backend → richiede redeploy Render.
+
+## 22/12/2026 - Fix cancellazione dati genitore detrazione
+- parent/athlete/[id].tsx: tax_payer_* inviati come stringa vuota (non null) per permettere la cancellazione reale. Verificato via API.
