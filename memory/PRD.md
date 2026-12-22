@@ -2526,3 +2526,4 @@ restituisce is_test_user=True. Solo backend → richiede redeploy Render.
 
 ## 22/12/2026 - Fix cancellazione dati genitore detrazione
 - parent/athlete/[id].tsx: tax_payer_* inviati come stringa vuota (non null) per permettere la cancellazione reale. Verificato via API.
+- 22/12/2026: /payments/{id}/fiscal-receipt NON usa più fallback sul genitore collegato: campi detrazione vuoti => attestato in bianco (compilazione a penna, genitori separati 50%). Messaggio avviso genitore aggiornato.

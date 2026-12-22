@@ -688,7 +688,7 @@ export default function AthleteDetail() {
     if (missingTaxPayer) {
       const message =
         'I dati del genitore che porta in detrazione la spesa (Cognome, Nome, Codice Fiscale) sono incompleti.\n\n' +
-        'Ti consigliamo di inserirli prima nella sezione "Dati Anagrafici" dell\'atleta, altrimenti l\'Attestato di Versamento verrà emesso SENZA i dati del genitore.\n\n' +
+        'Ti consigliamo di inserirli prima nella sezione "Dati Anagrafici" dell\'atleta, altrimenti l\'Attestato di Versamento verrà emesso con i campi IN BIANCO, da compilare a penna (es. genitori separati che dichiarano la propria quota).\n\n' +
         'Vuoi continuare comunque senza i dati di detrazione?';
 
       if (Platform.OS === 'web') {

@@ -18947,10 +18947,13 @@ async def get_fiscal_receipt_data(athlete_id: str, current_user = Depends(get_cu
             "birth_province": athlete.get("birth_province", ""),
             "country_of_birth": athlete.get("country_of_birth", "Italia"),
         },
+        # 22/12/2026 — Nessun fallback sul genitore collegato: se i dati detrazione
+        # sono vuoti l'attestato resta in bianco (genitori separati compilano a penna
+        # e dichiarano la propria quota, es. 50%).
         "parent": {
-            "first_name": athlete.get("tax_payer_first_name", "") or (parent.get("first_name", "") if parent else current_user.get("first_name", "")),
-            "last_name": athlete.get("tax_payer_last_name", "") or (parent.get("last_name", "") if parent else current_user.get("last_name", "")),
-            "fiscal_code": athlete.get("tax_payer_fiscal_code", "") or (parent.get("fiscal_code", "") or parent.get("tax_code", "") if parent else current_user.get("fiscal_code", "") or current_user.get("tax_code", "")),
+            "first_name": athlete.get("tax_payer_first_name") or "",
+            "last_name": athlete.get("tax_payer_last_name") or "",
+            "fiscal_code": athlete.get("tax_payer_fiscal_code") or "",
         },
         "society": {
             "name": society.get("name") or society.get("ragione_sociale", "SOCIETÀ SPORTIVA") if society else "SOCIETÀ SPORTIVA",
