@@ -295,6 +295,7 @@ export default function QuietanzeArchive() {
                         {fmtEur(r.amount_gross)} · firmata il {fmtSigned(r.signed_at)}
                         {r.dual_role_combined ? ' · doppio ruolo' : ''}
                         {r.exceeded_5000 ? ' · ⚠️ €5k' : ''}{r.exceeded_15000 ? ' · ⚠️ €15k' : ''}
+                        {(r as any).is_threshold_declaration ? ' · 📄 dichiarazione soglia' : ''}
                       </Text>
                     </View>
                     <TouchableOpacity style={styles.pdfBtn} onPress={() => openPdf(r)} disabled={!!busy} testID={`archive-pdf-${r.id}`}>

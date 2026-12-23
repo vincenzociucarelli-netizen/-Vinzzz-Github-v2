@@ -79,6 +79,80 @@ async def _society_query(current_user: dict) -> dict:
     return q
 
 
+THRESHOLD_TYPES = ["threshold_5000_communication", "threshold_15000_communication"]
+
+# compensi firmati (fonte di verità della "Gestione Quietanze"): collection -> campo id firmatario
+_COMP_COLLS = [
+    ("coach_compensations", "coach_id"),
+    ("dirigente_compensations", "dirigente_id"),
+    ("collaboratore_compensations", "collaboratore_id"),
+    ("athlete_compensation_receipts", "athlete_id"),
+]
+
+
+def _month_int(v) -> Optional[int]:
+    m = _to_int(v)
+    if m is None and isinstance(v, str) and v.strip().capitalize() in MONTH_NAMES_IT:
+        m = MONTH_NAMES_IT.index(v.strip().capitalize())
+    return m
+
+
+async def _archive_docs(current_user: dict) -> List[dict]:
+    """🐛 23/12/2026 — L'archivio deve coincidere con la Gestione Quietanze.
+    - mese/anno presi dal COMPENSO collegato (receipt_document_id), non dal documento:
+      così una quietanza di novembre firmata a dicembre resta in novembre;
+    - se per un compenso firmato la quietanza è la DICHIARAZIONE di superamento soglia
+      (€5.000/€15.000), questa viene inclusa nell'archivio di quel mese."""
+    proj = {"_id": 0, "pdf_base64": 0, "signature_base64": 0, "signature": 0, "consent_data": 0}
+    q = await _society_query(current_user)
+    docs = [d async for d in db.signed_documents.find(q, proj).sort("signed_at", -1)]
+    by_id = {d.get("id"): d for d in docs if d.get("id")}
+
+    sid = current_user.get("society_id")
+    signer_ids: Optional[set] = None
+    if sid:
+        signer_ids = {u["id"] async for u in db.users.find({"society_id": sid}, {"_id": 0, "id": 1})}
+        signer_ids |= {a["id"] async for a in db.athletes.find({"society_id": sid}, {"_id": 0, "id": 1})}
+
+    covered = set()  # (signer_id, month, year) già presenti
+    pending = []     # compensi firmati senza quietanza collegata
+    for coll, idf in _COMP_COLLS:
+        async for c in db[coll].find({"receipt_signed": True}, {"_id": 0, idf: 1, "month": 1, "year": 1, "receipt_document_id": 1}):
+            signer = c.get(idf)
+            if not signer or (signer_ids is not None and signer not in signer_ids):
+                continue
+            m, y = _month_int(c.get("month")), _to_int(c.get("year"))
+            if not m or not y:
+                continue
+            d = by_id.get(c.get("receipt_document_id"))
+            if d is not None:
+                d["month"], d["year"] = m, y
+                covered.add((signer, m, y))
+            else:
+                pending.append((idf, signer, m, y))
+
+    for d in docs:
+        signer = d.get("athlete_id") or d.get("coach_id") or d.get("dirigente_id") or d.get("collaboratore_id") or d.get("signer_id")
+        covered.add((signer, _month_int(d.get("month")), _to_int(d.get("year"))))
+
+    for idf, signer, m, y in pending:
+        if (signer, m, y) in covered:
+            continue
+        td = None
+        for mv in (m, str(m), MONTH_NAMES_IT[m]):
+            td = await db.signed_documents.find_one(
+                {"$or": [{idf: signer}, {"signer_id": signer}], "month": mv, "year": {"$in": [y, str(y)]},
+                 "document_type": {"$in": THRESHOLD_TYPES}}, proj)
+            if td:
+                break
+        if td:
+            td["month"], td["year"] = m, y
+            td["is_threshold_declaration"] = True
+            docs.append(td)
+            covered.add((signer, m, y))
+    return docs
+
+
 def _serialize(doc: dict) -> dict:
     signed_at = doc.get("signed_at") or doc.get("created_at")
     return {
@@ -96,6 +170,7 @@ def _serialize(doc: dict) -> dict:
         "exceeded_15000": bool(doc.get("exceeded_15000")),
         "dual_role_combined": bool(doc.get("dual_role_combined")),
         "pdf_filename": doc.get("pdf_filename"),
+        "is_threshold_declaration": bool(doc.get("is_threshold_declaration")),
     }
 
 
@@ -109,9 +184,7 @@ async def admin_quietanze_archive(year: Optional[int] = None, current_user=Depen
     """Elenco di TUTTE le quietanze firmate della società (opz. filtrate per anno),
     più l'elenco degli anni disponibili e i totali per mese."""
     _require_admin(current_user)
-    q = await _society_query(current_user)
-    proj = {"_id": 0, "pdf_base64": 0, "signature_base64": 0, "signature": 0, "consent_data": 0}
-    docs = [d async for d in db.signed_documents.find(q, proj).sort("signed_at", -1)]
+    docs = await _archive_docs(current_user)
     items = [_serialize(d) for d in docs]
     years = sorted({it["year"] for it in items if it["year"]}, reverse=True)
     if year:
@@ -181,8 +254,7 @@ async def admin_quietanze_archive_zip(
 
 
 async def _select_receipts(current_user: dict, year: int, month: Optional[int], role: Optional[str]) -> List[dict]:
-    q = await _society_query(current_user)
-    docs = [d async for d in db.signed_documents.find(q, {"_id": 0, "pdf_base64": 0, "signature_base64": 0, "signature": 0})]
+    docs = await _archive_docs(current_user)
     out = []
     for d in docs:
         if _to_int(d.get("year")) != year:
