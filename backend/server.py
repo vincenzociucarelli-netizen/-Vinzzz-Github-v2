@@ -23154,8 +23154,22 @@ async def admin_rebuild_missing_quietanze_archive(data: dict = Body(...), curren
             # Esiste già un documento firmato per questo compenso?
             existing_doc = None
             rdoc_id = comp.get("receipt_document_id")
+            link_wrong = False
             if rdoc_id:
                 existing_doc = await db.signed_documents.find_one({"id": rdoc_id})
+                # 🐛 23/12/2026 — compenso collegato al documento di un ALTRO mese
+                # (es. Novembre collegato alla quietanza di Dicembre): il collegamento è
+                # errato, la quietanza di questo mese va cercata/ricostruita a parte.
+                def _mn(v):
+                    s = str(v).strip()
+                    if s.isdigit():
+                        return int(s)
+                    return _MONTH_NAMES_IT.index(s.capitalize()) if s.capitalize() in _MONTH_NAMES_IT else s
+                if existing_doc and (_mn(existing_doc.get("month")) != _mn(m_val)
+                                     or str(existing_doc.get("year")) != str(y_val)):
+                    existing_doc = None
+                    link_wrong = True
+                    rdoc_id = None
             if not existing_doc:
                 existing_doc = await db.signed_documents.find_one({
                     idf: signer_id, "month": m_val, "year": y_val,
@@ -23270,8 +23284,8 @@ async def admin_rebuild_missing_quietanze_archive(data: dict = Body(...), curren
                 "created_at": now_default,
             }
             await db.signed_documents.insert_one(record)
-            # Collega il documento al compenso se non era collegato
-            if not comp.get("receipt_document_id"):
+            # Collega il documento al compenso se non era collegato (o collegato al mese sbagliato)
+            if not comp.get("receipt_document_id") or link_wrong:
                 await db[coll].update_one({"_id": comp["_id"]}, {"$set": {"receipt_document_id": new_id}})
             rebuilt += 1
             details.append({"role": role, "name": full_name, "month": m_val, "year": y_val, "amount": amount_gross})

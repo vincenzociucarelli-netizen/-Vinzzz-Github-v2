@@ -99,8 +99,7 @@ def _month_int(v) -> Optional[int]:
 
 async def _archive_docs(current_user: dict) -> List[dict]:
     """🐛 23/12/2026 — L'archivio deve coincidere con la Gestione Quietanze.
-    - mese/anno presi dal COMPENSO collegato (receipt_document_id), non dal documento:
-      così una quietanza di novembre firmata a dicembre resta in novembre;
+    - mese/anno restano quelli scritti sul DOCUMENTO (mese di riferimento);
     - se per un compenso firmato la quietanza è la DICHIARAZIONE di superamento soglia
       (€5.000/€15.000), questa viene inclusa nell'archivio di quel mese."""
     proj = {"_id": 0, "pdf_base64": 0, "signature_base64": 0, "signature": 0, "consent_data": 0}
@@ -125,8 +124,10 @@ async def _archive_docs(current_user: dict) -> List[dict]:
             if not m or not y:
                 continue
             d = by_id.get(c.get("receipt_document_id"))
-            if d is not None:
-                d["month"], d["year"] = m, y
+            # Il mese del DOCUMENTO è quello di riferimento (non va mai cambiato).
+            # Se il documento collegato è di un altro mese, il collegamento è errato:
+            # la quietanza di questo mese risulta mancante.
+            if d is not None and _month_int(d.get("month")) == m and _to_int(d.get("year")) == y:
                 covered.add((signer, m, y))
             else:
                 pending.append((idf, signer, m, y))
