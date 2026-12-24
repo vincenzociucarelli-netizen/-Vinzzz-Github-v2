@@ -431,9 +431,13 @@ export default function AdminAthletes() {
     // Apply search filter
     if (searchQuery.trim()) {
       const query = searchQuery.toLowerCase();
+      // 🆕 25/12/2026 — ricerca anche per numero di telefono (atleta/madre/padre), min 3 cifre
+      const digits = query.replace(/\D/g, '');
+      const isPhoneQuery = digits.length >= 3 && /^[\d\s+()./-]+$/.test(query.trim());
       filtered = athletes.filter(a => 
         a.full_name.toLowerCase().includes(query) ||
-        teams[a.team_id]?.name?.toLowerCase().includes(query)
+        teams[a.team_id]?.name?.toLowerCase().includes(query) ||
+        (isPhoneQuery && ((a as any).search_phones || '').includes(digits.replace(/^(0039|39)(?=\d{9,})/, '')))
       );
     }
     
@@ -724,7 +728,7 @@ export default function AdminAthletes() {
           <Ionicons name="search" size={18} color="#999" style={{ marginRight: 8 }} />
           <TextInput
             style={styles.searchInput}
-            placeholder="Cerca atleta o squadra..."
+            placeholder="Cerca atleta, squadra o telefono..."
             placeholderTextColor="#999"
             value={searchQuery}
             onChangeText={setSearchQuery}

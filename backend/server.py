@@ -9961,6 +9961,8 @@ async def get_all_athletes(light: bool = False, current_user = Depends(get_curre
             # per distinguere "manca la data" da "da convalidare")
             "medical_certificate_issue_date": 1, "medical_certificate_date": 1,
             "medical_certificate_expiry": 1,
+            # 🆕 25/12/2026 — ricerca atleti per numero di telefono (solo admin)
+            "phone_athlete": 1, "phone_mother": 1, "phone_father": 1, "phone": 1,
         }
         athletes_l = await db.athletes.find(_base_query, _light_proj).to_list(5000)
         team_ids_l = list({a.get("team_id") for a in athletes_l if a.get("team_id")})
@@ -9993,6 +9995,11 @@ async def get_all_athletes(light: bool = False, current_user = Depends(get_curre
                 "privacy_pending_renewal": a.get("privacy_pending_renewal", False),
                 "pending_reason": compute_pending_reason(a),
                 "stato_display": compute_status_badge(a),
+                **({"search_phones": " ".join(
+                    re.sub(r"\D", "", str(a.get(k) or ""))
+                    for k in ("phone_athlete", "phone_mother", "phone_father", "phone")
+                    if a.get(k)
+                )} if current_user.get("role") == UserRole.ADMIN else {}),
             })
         return out
 
@@ -17712,6 +17719,25 @@ async def get_registro_stagione(current_user = Depends(get_current_user)):
         "rows": rows
     }
 
+def _cap_unpaid_to_residual(installments: list, residual: float):
+    """🐛 25/12/2026 — Riduce le rate non pagate (dall'ultima a ritroso) finché il totale
+    non supera il residuo reale (quota − sconto − pagato). Ritorna (rate, totale)."""
+    total = round(sum(float(i.get("amount") or 0) for i in installments), 2)
+    excess = round(total - max(0.0, float(residual or 0)), 2)
+    if excess <= 0:
+        return installments, total
+    out = [dict(i) for i in installments]
+    for i in reversed(out):
+        if excess <= 0:
+            break
+        amt = float(i.get("amount") or 0)
+        cut = min(amt, excess)
+        i["amount"] = round(amt - cut, 2)
+        excess = round(excess - cut, 2)
+    out = [i for i in out if float(i.get("amount") or 0) > 0]
+    return out, round(sum(float(i["amount"]) for i in out), 2)
+
+
 @api_router.get("/payments/solleciti")
 async def get_solleciti(current_user = Depends(get_current_user)):
     """Get list of athletes with unpaid/overdue payments for the current season"""
@@ -17779,6 +17805,14 @@ async def get_solleciti(current_user = Depends(get_current_user)):
                 "amount": p.get("amount", 0),
                 "due_date": due_date,
             })
+        # 🐛 25/12/2026 — sconto (e eventuali eccedenze delle rate) non considerati:
+        # le rate da sollecitare non possono superare il RESIDUO reale
+        # (quota squadra − sconto − pagato). La differenza si scala dall'ultima rata.
+        if team:
+            installments, total_due = _cap_unpaid_to_residual(
+                installments, total_after_discount - total_paid)
+            if total_due <= 0:
+                continue
         
         result.append({
             "athlete_id": athlete["id"],
@@ -17869,6 +17903,8 @@ async def get_dirigente_dashboard_stats(current_user = Depends(get_current_user)
             if total_due_quota > 0 and total_paid >= total_due_quota:
                 continue
             total_unpaid = sum(p.get("amount", 0) for p in unpaid_p)
+            if total_due_quota > 0:
+                unpaid_p, total_unpaid = _cap_unpaid_to_residual(unpaid_p, total_due_quota - total_paid)
             unpaid.append({
                 **athlete_info,
                 "total_unpaid": total_unpaid,
@@ -17928,6 +17964,15 @@ async def send_solleciti_notification(data: dict, current_user = Depends(get_cur
         unpaid = await db.payments.find({"athlete_id": athlete_id, "paid": {"$ne": True}}).to_list(100)
         if not unpaid:
             continue
+        # 🐛 25/12/2026 — importi sollecitati limitati al residuo reale (sconto incluso)
+        _team_n = await db.teams.find_one({"id": athlete.get("team_id")}, {"_id": 0, "total_amount": 1})
+        if _team_n:
+            _paid_n = await db.payments.find({"athlete_id": athlete_id, "paid": True}, {"_id": 0, "amount": 1}).to_list(100)
+            _resid_n = (_team_n.get("total_amount", 0) or 0) - (athlete.get("discount_amount", 0) or 0) \
+                - sum(p.get("amount", 0) or 0 for p in _paid_n)
+            unpaid, _tot_n = _cap_unpaid_to_residual(unpaid, _resid_n)
+            if _tot_n <= 0:
+                continue
         
         total_due = sum(p.get("amount", 0) for p in unpaid)
         athlete_name = f"{athlete.get('first_name', '')} {athlete.get('last_name', '')}".strip()
