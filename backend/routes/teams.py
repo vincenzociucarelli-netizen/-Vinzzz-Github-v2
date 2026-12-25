@@ -257,6 +257,56 @@ async def get_team(team_id: str, current_user = Depends(get_current_user)):
     return team_dict
 
 
+async def _sync_unpaid_installments(team_id: str, new_insts: list, old_insts: list, force: bool = False) -> int:
+    """🐛 25/12/2026 — Allinea le rate NON pagate già create per gli atleti della squadra
+    agli importi/scadenze attuali della squadra (prima restavano col vecchio importo).
+    force=False: aggiorna solo i record che avevano ancora il VECCHIO valore della squadra
+    (non tocca importi personalizzati). force=True: allinea tutte le rate non pagate."""
+    athlete_ids = [a["id"] async for a in db.athletes.find(
+        {"team_id": team_id, "athlete_type": {"$ne": "compensated"}}, {"_id": 0, "id": 1})]
+    if not athlete_ids:
+        return 0
+    updated = 0
+    for idx, inst in enumerate(new_insts or []):
+        try:
+            new_amt = float(inst.get("amount") or 0)
+        except (TypeError, ValueError):
+            continue
+        if new_amt <= 0:
+            continue
+        old = (old_insts or [])[idx] if idx < len(old_insts or []) else {}
+        base_q = {"athlete_id": {"$in": athlete_ids}, "paid": {"$ne": True}, "installment_number": idx + 1}
+        if force:
+            res = await db.payments.update_many(
+                base_q, {"$set": {"amount": new_amt, "due_date": inst.get("due_date")}})
+            updated += res.modified_count
+            continue
+        try:
+            old_amt = float(old.get("amount") or 0)
+        except (TypeError, ValueError):
+            old_amt = 0
+        if old_amt and abs(old_amt - new_amt) > 0.001:
+            res = await db.payments.update_many({**base_q, "amount": old_amt}, {"$set": {"amount": new_amt}})
+            updated += res.modified_count
+        if old.get("due_date") and old.get("due_date") != inst.get("due_date"):
+            res = await db.payments.update_many({**base_q, "due_date": old.get("due_date")},
+                                                {"$set": {"due_date": inst.get("due_date")}})
+            updated += res.modified_count
+    return updated
+
+
+@router.post("/teams/{team_id}/sync-installments")
+async def sync_team_installments(team_id: str, current_user = Depends(get_current_user)):
+    """Riallinea TUTTE le rate non pagate degli atleti della squadra alle rate attuali."""
+    if current_user["role"] != UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Solo admin")
+    team = await db.teams.find_one({"id": team_id})
+    if not team:
+        raise HTTPException(status_code=404, detail="Squadra non trovata")
+    updated = await _sync_unpaid_installments(team_id, team.get("installments") or [], [], force=True)
+    return {"success": True, "updated": updated}
+
+
 @router.patch("/teams/{team_id}", response_model=Team)
 async def update_team(team_id: str, team_data: TeamUpdate, current_user = Depends(get_current_user)):
     if current_user["role"] != UserRole.ADMIN:
@@ -294,7 +344,10 @@ async def update_team(team_id: str, team_data: TeamUpdate, current_user = Depend
             if _imgk in update_dict and isinstance(update_dict[_imgk], str) and update_dict[_imgk]:
                 update_dict[_imgk] = compress_base64_image(update_dict[_imgk])
         await db.teams.update_one({"id": team_id}, {"$set": update_dict})
+        old_insts = team.get("installments") or []
         team.update(update_dict)
+        if "installments" in update_dict:
+            await _sync_unpaid_installments(team_id, update_dict["installments"] or [], old_insts)
     
     clean_mongo_doc(team)
     return Team(**team)

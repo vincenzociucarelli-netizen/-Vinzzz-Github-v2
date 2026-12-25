@@ -1595,6 +1595,29 @@ export default function TeamDetail() {
                   )}
                 </>
               )}
+              {team.installments && team.installments.length > 0 && (
+                <TouchableOpacity
+                  testID="sync-installments-btn"
+                  style={{ marginTop: 12, minHeight: 44, borderRadius: 10, borderWidth: 1, borderColor: '#1976D2', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 }}
+                  onPress={async () => {
+                    const msg = 'Le rate NON pagate di tutti gli atleti di questa squadra verranno riallineate agli importi e scadenze attuali della squadra.\n\nGli importi personalizzati su singole rate non pagate verranno sovrascritti. I pagamenti già effettuati non vengono toccati.';
+                    const ok = Platform.OS === 'web' ? window.confirm(msg) : await new Promise<boolean>(res =>
+                      Alert.alert('Riallinea rate', msg, [
+                        { text: 'Annulla', style: 'cancel', onPress: () => res(false) },
+                        { text: 'Riallinea', onPress: () => res(true) },
+                      ]));
+                    if (!ok) return;
+                    try {
+                      const r = await api.post(`/teams/${id}/sync-installments`);
+                      showAlert('Rate riallineate', `${r.data?.updated ?? 0} rate non pagate aggiornate.`);
+                    } catch {
+                      showAlert('Errore', 'Riallineamento non riuscito.');
+                    }
+                  }}
+                >
+                  <Text style={{ color: '#1976D2', fontWeight: '600', fontSize: 14 }}>🔄 Riallinea rate non pagate degli atleti</Text>
+                </TouchableOpacity>
+              )}
                 </View>
               )}
             </View>
