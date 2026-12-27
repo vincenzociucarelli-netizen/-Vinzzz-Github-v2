@@ -234,6 +234,32 @@ export default function AdminMatches() {
     }
   };
   const { checkConflicts } = useLocalSearchParams<{ checkConflicts?: string }>();
+  // 🆕 27/12/2026 — Invia a ogni coach solo le sue concomitanze (email + PDF)
+  const [sendingConflicts, setSendingConflicts] = useState(false);
+  const handleSendConflicts = async () => {
+    try {
+      const pre = await api.post('/admin/matches/coach-conflicts/send', { dry_run: true });
+      const rec: any[] = pre.data?.recipients || [];
+      if (rec.length === 0) { Alert.alert('Nessun invio', 'Nessun coach con gare concomitanti.'); return; }
+      const list = rec.map(r => `• ${r.name} — ${r.email || '⚠️ email mancante'} (${r.days} gg)`).join('\n');
+      const msg = `Verrà inviata un'email con PDF allegato a ${rec.length} coach, ognuno con le SOLE sue gare concomitanti:\n\n${list}\n\nConfermi l'invio?`;
+      const ok = Platform.OS === 'web' ? window.confirm(msg) : await new Promise<boolean>(res =>
+        Alert.alert('Invia ai coach', msg, [
+          { text: 'Annulla', style: 'cancel', onPress: () => res(false) },
+          { text: 'Invia', onPress: () => res(true) },
+        ]));
+      if (!ok) return;
+      setSendingConflicts(true);
+      const r = await api.post('/admin/matches/coach-conflicts/send', {});
+      const failed = (r.data?.results || []).filter((x: any) => !x.ok);
+      const txt = `Email inviate: ${r.data?.sent || 0}${failed.length ? `\n\nNon inviate:\n${failed.map((f: any) => `• ${f.name}: ${f.error}`).join('\n')}` : ''}`;
+      if (Platform.OS === 'web') window.alert(txt); else Alert.alert('Invio completato', txt);
+    } catch (e: any) {
+      Alert.alert('Errore', e?.response?.data?.detail || 'Invio non riuscito');
+    } finally {
+      setSendingConflicts(false);
+    }
+  };
   useEffect(() => {
     if (checkConflicts === '1') handleCheckConflicts();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1918,6 +1944,17 @@ export default function AdminMatches() {
               <Text style={{ fontSize: 12, color: '#666', marginBottom: 12 }}>
                 Gare future dello stesso coach (1° o 2°) in squadre diverse nello stesso giorno, a qualsiasi ora. Valutate voi se la concomitanza è accettabile.
               </Text>
+              {conflicts && conflicts.length > 0 && (
+                <TouchableOpacity
+                  testID="coach-conflicts-send"
+                  onPress={handleSendConflicts}
+                  disabled={sendingConflicts}
+                  style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#D32F2F', minHeight: 44, borderRadius: 10, marginBottom: 12, opacity: sendingConflicts ? 0.6 : 1 }}
+                >
+                  {sendingConflicts ? <ActivityIndicator size="small" color="#fff" /> : <Ionicons name="mail-outline" size={18} color="#fff" />}
+                  <Text style={{ color: '#fff', fontWeight: '700', fontSize: 14 }}>Invia a ogni coach le sue concomitanze</Text>
+                </TouchableOpacity>
+              )}
               {conflicts && conflicts.length === 0 ? (
                 <View style={{ alignItems: 'center', padding: 16 }} testID="coach-conflicts-none">
                   <Ionicons name="checkmark-circle" size={40} color="#4CAF50" />

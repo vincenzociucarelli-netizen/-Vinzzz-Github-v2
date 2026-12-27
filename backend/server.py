@@ -8094,8 +8094,7 @@ async def toggle_my_match_reminder(data: dict = Body(...), current_user = Depend
 
 
 
-@api_router.get("/admin/matches/coach-conflicts")
-async def get_coach_match_conflicts(current_user = Depends(get_current_user)):
+async def _compute_match_conflicts(current_user: dict):
     """🆕 27/12/2026 — Gare future dello stesso coach (1°/2° di più squadre) nello STESSO
     GIORNO, a qualsiasi ora: la società decide poi se la concomitanza è accettabile.
     Per ogni gara si indica la fascia (mattina <13, pomeriggio 13–18, sera ≥18).
@@ -8130,7 +8129,7 @@ async def get_coach_match_conflicts(current_user = Depends(get_current_user)):
     if sid:
         cq["society_id"] = sid
     conflicts = []
-    async for c in db.users.find(cq, {"_id": 0, "id": 1, "full_name": 1, "first_name": 1, "last_name": 1, "assigned_teams": 1}):
+    async for c in db.users.find(cq, {"_id": 0, "id": 1, "full_name": 1, "first_name": 1, "last_name": 1, "assigned_teams": 1, "email": 1}):
         tids = [t for t in (c.get("assigned_teams") or []) if t in by_team]
         if len(tids) < 2:
             continue
@@ -8144,7 +8143,7 @@ async def get_coach_match_conflicts(current_user = Depends(get_current_user)):
             if len({m.get("team_id") for m in ms}) < 2:
                 continue
             conflicts.append({
-                "coach_id": c["id"], "coach_name": name, "date": day,
+                "coach_id": c["id"], "coach_name": name, "coach_email": c.get("email") or "", "date": day,
                 "matches": [{
                     "id": m.get("id"), "team_name": m.get("team_name") or teams.get(m.get("team_id")) or "",
                     "time": m["_dt"].strftime("%H:%M"), "fascia": _fascia(m["_dt"].hour),
@@ -8189,6 +8188,91 @@ async def get_coach_match_conflicts(current_user = Depends(get_current_user)):
                 cluster = [m]
     return {"conflicts": conflicts, "count": len(conflicts),
             "venue_conflicts": venue_conflicts, "venue_count": len(venue_conflicts)}
+
+
+@api_router.get("/admin/matches/coach-conflicts")
+async def get_coach_match_conflicts(current_user = Depends(get_current_user)):
+    return await _compute_match_conflicts(current_user)
+
+
+def _build_coach_conflicts_pdf(coach_name: str, items: list, society_name: str) -> bytes:
+    """PDF (reportlab) con le sole gare concomitanti di un coach."""
+    from io import BytesIO
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.units import cm
+    from reportlab.lib import colors
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+    from xml.sax.saxutils import escape as _x
+    buf = BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=1.5*cm, rightMargin=1.5*cm, topMargin=1.5*cm, bottomMargin=1.5*cm)
+    st = getSampleStyleSheet()
+    els = [Paragraph(f"<b>Gare concomitanti — {_x(coach_name)}</b>", st["Title"]),
+           Paragraph(f"{_x(society_name)} — generato il {datetime.now(_IT_TZ).strftime('%d/%m/%Y')}", st["Normal"]),
+           Spacer(1, 10)]
+    giorni = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"]
+    for it in items:
+        d = datetime.fromisoformat(it["date"])
+        els.append(Paragraph(f"<b>{giorni[d.weekday()]} {d.strftime('%d/%m/%Y')}</b> — {len(it['matches'])} gare", st["Heading3"]))
+        rows = [["Ora", "Squadra", "C/T", "Avversario", "Palestra", "Gara n."]]
+        for m in it["matches"]:
+            rows.append([f"{m['time']} ({m['fascia']})", m["team_name"], "Trasferta" if m["home_away"] == "away" else "Casa",
+                         Paragraph(_x(m["opponent"]), st["BodyText"]), Paragraph(_x(m["venue"]), st["BodyText"]), m.get("match_number") or ""])
+        t = Table(rows, colWidths=[2.6*cm, 3*cm, 1.8*cm, 4.4*cm, 4.4*cm, 1.6*cm], repeatRows=1)
+        t.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A8A")), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTSIZE", (0, 0), (-1, -1), 8.5), ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#D1D5DB")),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ]))
+        els += [t, Spacer(1, 8)]
+    doc.build(els)
+    return buf.getvalue()
+
+
+class CoachConflictsSendRequest(BaseModel):
+    coach_ids: Optional[List[str]] = None  # None = tutti i coach con concomitanze
+    dry_run: bool = False                  # True = solo anteprima destinatari, nessun invio
+
+
+@api_router.post("/admin/matches/coach-conflicts/send")
+async def send_coach_match_conflicts(body: CoachConflictsSendRequest, current_user = Depends(get_current_user)):
+    """🆕 27/12/2026 — Invia a ogni coach, via email, SOLO le sue gare concomitanti con PDF allegato."""
+    import base64 as _b64
+    from email_service import send_society_email_with_pdf
+    data = await _compute_match_conflicts(current_user)
+    by_coach: dict = {}
+    for c in data["conflicts"]:
+        if body.coach_ids and c["coach_id"] not in body.coach_ids:
+            continue
+        by_coach.setdefault(c["coach_id"], {"name": c["coach_name"], "email": c["coach_email"], "items": []})["items"].append(c)
+    recipients = [{"coach_id": k, "name": v["name"], "email": v["email"], "days": len(v["items"])} for k, v in by_coach.items()]
+    if body.dry_run:
+        return {"recipients": recipients}
+    sid = current_user.get("society_id")
+    society = await db.settings.find_one({"type": "society", "society_id": sid}, {"_id": 0, "logo": 0}) if sid else None
+    soc_name = (society or {}).get("name") or (society or {}).get("ragione_sociale") or ""
+    results = []
+    for k, v in by_coach.items():
+        if not v["email"]:
+            results.append({"coach_id": k, "name": v["name"], "ok": False, "error": "Email mancante"})
+            continue
+        try:
+            pdf = _build_coach_conflicts_pdf(v["name"], v["items"], soc_name)
+            lines = "".join(
+                f"<li><b>{datetime.fromisoformat(i['date']).strftime('%d/%m/%Y')}</b>: "
+                + " · ".join(f"{m['time']} {m['team_name']}" for m in i["matches"]) + "</li>" for i in v["items"])
+            html = (f"<p>Ciao {v['name']},</p><p>dal calendario gare risultano <b>{len(v['items'])} giornate</b> "
+                    f"in cui hai più gare di squadre diverse:</p><ul>{lines}</ul>"
+                    f"<p>Trovi il dettaglio nel PDF allegato. La società valuterà con te come gestire le concomitanze.</p>")
+            res = await send_society_email_with_pdf(
+                society, to_email=v["email"], subject="Gare concomitanti — calendario",
+                html_content=html, pdf_base64=_b64.b64encode(pdf).decode(),
+                pdf_filename=f"gare_concomitanti_{v['name'].replace(' ', '_')}.pdf")
+            ok = bool(res.get("success", res.get("ok", True)))
+            results.append({"coach_id": k, "name": v["name"], "email": v["email"], "ok": ok, "error": None if ok else str(res.get("error") or res)[:200]})
+        except Exception as e:
+            results.append({"coach_id": k, "name": v["name"], "email": v["email"], "ok": False, "error": str(e)[:200]})
+    return {"sent": sum(1 for r in results if r["ok"]), "results": results}
 
 
 @api_router.get("/matches")
