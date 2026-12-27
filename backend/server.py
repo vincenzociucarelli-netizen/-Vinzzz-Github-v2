@@ -8094,6 +8094,68 @@ async def toggle_my_match_reminder(data: dict = Body(...), current_user = Depend
 
 
 
+@api_router.get("/admin/matches/coach-conflicts")
+async def get_coach_match_conflicts(current_user = Depends(get_current_user)):
+    """🆕 27/12/2026 — Gare future dello stesso coach (1°/2° di più squadre) nello STESSO
+    GIORNO, a qualsiasi ora: la società decide poi se la concomitanza è accettabile.
+    Per ogni gara si indica la fascia (mattina <13, pomeriggio 13–18, sera ≥18).
+    L'orario salvato è l'orario 'da parete' (come mostrato in calendario)."""
+    if current_user["role"] not in (UserRole.ADMIN, UserRole.COORDINATORE):
+        raise HTTPException(status_code=403, detail="Solo admin")
+    sid = current_user.get("society_id")
+    today = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+    q = {"date": {"$gte": today}}
+    if sid:
+        q["society_id"] = sid
+    matches = await db.matches.find(q, {"_id": 0}).sort("date", 1).to_list(5000)
+    teams = {t["id"]: t.get("name") async for t in db.teams.find(
+        {"society_id": sid} if sid else {}, {"_id": 0, "id": 1, "name": 1})}
+    by_team: dict = {}
+    for m in matches:
+        d = m.get("date")
+        if isinstance(d, str):
+            try:
+                d = datetime.fromisoformat(d.replace("Z", "+00:00"))
+            except Exception:
+                continue
+        if not isinstance(d, datetime):
+            continue
+        m["_dt"] = d
+        by_team.setdefault(m.get("team_id"), []).append(m)
+
+    def _fascia(h: int) -> str:
+        return "Mattina" if h < 13 else ("Pomeriggio" if h < 18 else "Sera")
+
+    cq = {"role": "coach", "assigned_teams": {"$exists": True, "$ne": []}}
+    if sid:
+        cq["society_id"] = sid
+    conflicts = []
+    async for c in db.users.find(cq, {"_id": 0, "id": 1, "full_name": 1, "first_name": 1, "last_name": 1, "assigned_teams": 1}):
+        tids = [t for t in (c.get("assigned_teams") or []) if t in by_team]
+        if len(tids) < 2:
+            continue
+        slots: dict = {}
+        for t in tids:
+            for m in by_team[t]:
+                d = m["_dt"]
+                slots.setdefault(d.date().isoformat(), []).append(m)
+        name = c.get("full_name") or f"{c.get('last_name', '')} {c.get('first_name', '')}".strip()
+        for day, ms in sorted(slots.items()):
+            if len({m.get("team_id") for m in ms}) < 2:
+                continue
+            conflicts.append({
+                "coach_id": c["id"], "coach_name": name, "date": day,
+                "matches": [{
+                    "id": m.get("id"), "team_name": m.get("team_name") or teams.get(m.get("team_id")) or "",
+                    "time": m["_dt"].strftime("%H:%M"), "fascia": _fascia(m["_dt"].hour),
+                    "venue": m.get("venue") or "", "home_away": m.get("home_away") or "",
+                    "match_number": m.get("match_number") or "",
+                } for m in sorted(ms, key=lambda x: x["_dt"])],
+            })
+    conflicts.sort(key=lambda x: (x["date"], x["coach_name"]))
+    return {"conflicts": conflicts, "count": len(conflicts)}
+
+
 @api_router.get("/matches")
 async def get_matches(format: str = "json", current_user = Depends(get_current_user)):
     """Get all matches for admin. `?format=ics` esporta un file .ics con TUTTE le gare

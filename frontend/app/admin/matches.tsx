@@ -213,6 +213,21 @@ export default function AdminMatches() {
     }
   };
 
+  // 🆕 27/12/2026 — Gare concomitanti per lo stesso coach (stesso giorno e fascia)
+  const [checkingConflicts, setCheckingConflicts] = useState(false);
+  const [conflicts, setConflicts] = useState<any[] | null>(null);
+  const handleCheckConflicts = async () => {
+    setCheckingConflicts(true);
+    try {
+      const res = await api.get('/admin/matches/coach-conflicts');
+      setConflicts(res.data?.conflicts || []);
+    } catch (e: any) {
+      Alert.alert('Errore', e?.response?.data?.detail || 'Controllo non riuscito');
+    } finally {
+      setCheckingConflicts(false);
+    }
+  };
+
   // 🆕 29/07/2026 — Esporta calendario completo società in .ics
   const handleExportIcs = async () => {
     if (exporting) return;
@@ -1262,6 +1277,15 @@ export default function AdminMatches() {
         >
           <Ionicons name="calendar-outline" size={20} color="#fff" />
         </TouchableOpacity>
+        {/* 🆕 27/12/2026 — Controllo gare concomitanti per coach */}
+        <TouchableOpacity
+          onPress={handleCheckConflicts}
+          disabled={checkingConflicts}
+          style={[styles.importBtn, { backgroundColor: '#D32F2F', opacity: checkingConflicts ? 0.6 : 1 }]}
+          testID="coach-conflicts-btn"
+        >
+          {checkingConflicts ? <ActivityIndicator size="small" color="#fff" /> : <Ionicons name="people-outline" size={20} color="#fff" />}
+        </TouchableOpacity>
         {/* 🆕 06/09/2026 — Esporta gare in Excel/PDF — 🆕 24/09/2026 con opzioni + PDF */}
         <TouchableOpacity
           onPress={() => { setExportTeamId('all'); setExportHomeAway('all'); setExportStatus('all'); setExportModalVisible(true); }}
@@ -1851,6 +1875,45 @@ export default function AdminMatches() {
                   )}
                 </>
               )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* 🆕 27/12/2026 — Modal gare concomitanti coach */}
+      <Modal visible={conflicts !== null} animationType="fade" transparent onRequestClose={() => setConflicts(null)}>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { maxHeight: '85%' }]}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Gare concomitanti coach</Text>
+              <TouchableOpacity onPress={() => setConflicts(null)} testID="coach-conflicts-close">
+                <Ionicons name="close" size={24} color="#333" />
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={{ padding: 16 }}>
+              <Text style={{ fontSize: 12, color: '#666', marginBottom: 12 }}>
+                Gare future dello stesso coach (1° o 2°) in squadre diverse nello stesso giorno, a qualsiasi ora. Valutate voi se la concomitanza è accettabile.
+              </Text>
+              {conflicts && conflicts.length === 0 ? (
+                <View style={{ alignItems: 'center', padding: 24 }} testID="coach-conflicts-none">
+                  <Ionicons name="checkmark-circle" size={48} color="#4CAF50" />
+                  <Text style={{ fontSize: 15, color: '#666', marginTop: 8, textAlign: 'center' }}>Nessuna gara concomitante trovata</Text>
+                </View>
+              ) : (conflicts || []).map((c, idx) => (
+                <View key={idx} testID={`coach-conflict-${idx}`} style={{ backgroundColor: '#fff', borderRadius: 10, padding: 14, marginBottom: 10, borderLeftWidth: 4, borderLeftColor: '#D32F2F', borderWidth: 1, borderColor: '#FFCDD2' }}>
+                  <Text style={{ fontSize: 14, fontWeight: '700', color: '#B71C1C' }}>
+                    ⚠️ {c.coach_name}
+                  </Text>
+                  <Text style={{ fontSize: 13, color: '#333', marginBottom: 6 }}>
+                    {new Date(c.date + 'T00:00:00Z').toLocaleDateString('it-IT', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' })} · {c.matches.length} gare
+                  </Text>
+                  {c.matches.map((m: any) => (
+                    <Text key={m.id} style={{ fontSize: 13, color: '#444', marginBottom: 2 }}>
+                      🕐 {m.time} ({m.fascia}) · <Text style={{ fontWeight: '700' }}>{m.team_name}</Text> {m.home_away === 'away' ? '@' : 'vs'} {m.opponent}{m.venue ? ` — ${m.venue}` : ''}
+                    </Text>
+                  ))}
+                </View>
+              ))}
             </ScrollView>
           </View>
         </View>
