@@ -1292,6 +1292,17 @@ export default function AdminMatches() {
     return grouped;
   };
 
+  // 🆕 28/12/2026 — Raggruppa le gare del mese per giorno (data "da parete", UTC)
+  const groupMatchesByDay = (list: any[]): [string, any[]][] => {
+    const out: [string, any[]][] = [];
+    list.forEach(m => {
+      const key = new Date(m.date).toISOString().slice(0, 10);
+      const last = out[out.length - 1];
+      if (last && last[0] === key) last[1].push(m); else out.push([key, [m]]);
+    });
+    return out;
+  };
+
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
@@ -1521,7 +1532,18 @@ export default function AdminMatches() {
           Object.entries(groupedMatches).map(([month, monthMatches]) => (
             <View key={month}>
               <Text style={styles.monthHeader}>{month.charAt(0).toUpperCase() + month.slice(1)}</Text>
-              {monthMatches.map(match => {
+              {/* 🆕 28/12/2026 — Gare raggruppate per GIORNO in un riquadro */}
+              {groupMatchesByDay(monthMatches).map(([dayKey, dayMatches]) => (
+                <View key={dayKey} style={[styles.dayBox, dayMatches.length > 1 && styles.dayBoxMulti]} testID={`day-box-${dayKey}`}>
+                  <View style={styles.dayBoxHeader}>
+                    <Text style={[styles.dayBoxTitle, dayMatches.length > 1 && { color: '#B71C1C' }]}>
+                      📅 {new Date(dayKey + 'T00:00:00Z').toLocaleDateString('it-IT', { weekday: 'short', day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'UTC' }).toUpperCase()}
+                    </Text>
+                    <View style={[styles.dayBoxCount, dayMatches.length > 1 && { backgroundColor: '#D32F2F' }]}>
+                      <Text style={styles.dayBoxCountText}>{dayMatches.length} {dayMatches.length === 1 ? 'gara' : 'gare'}</Text>
+                    </View>
+                  </View>
+              {dayMatches.map(match => {
                 // Formatta il luogo: mostra palestra, città e indirizzo
                 let venueDisplay = match.venue || 'Da definire';
                 if (match.city) {
@@ -1592,6 +1614,8 @@ export default function AdminMatches() {
                 </TouchableOpacity>
               );
               })}
+                </View>
+              ))}
             </View>
           ))
         )}
@@ -2468,6 +2492,43 @@ const styles = StyleSheet.create({
     color: '#333',
     marginTop: 16,
     marginBottom: 12,
+  },
+  dayBox: {
+    borderWidth: 1,
+    borderColor: '#CFD8DC',
+    borderRadius: 14,
+    padding: 8,
+    paddingBottom: 0,
+    marginBottom: 14,
+    backgroundColor: '#F5F7FA',
+  },
+  dayBoxMulti: {
+    borderWidth: 2,
+    borderColor: '#E57373',
+    backgroundColor: '#FFF5F5',
+  },
+  dayBoxHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 6,
+    paddingBottom: 8,
+  },
+  dayBoxTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#1E3A8A',
+  },
+  dayBoxCount: {
+    backgroundColor: '#607D8B',
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  dayBoxCountText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '700',
   },
   matchCard: {
     backgroundColor: '#fff',
