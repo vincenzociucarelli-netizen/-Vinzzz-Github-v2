@@ -8125,11 +8125,20 @@ async def _compute_match_conflicts(current_user: dict):
     def _fascia(h: int) -> str:
         return "Mattina" if h < 13 else ("Pomeriggio" if h < 18 else "Sera")
 
+    # 🆕 27/12/2026 — Concomitanze nascoste dall'utente (coach esclusi / singole giornate)
+    ign_q = {"society_id": sid} if sid else {}
+    ignores = await db.match_conflict_ignores.find(ign_q, {"_id": 0}).to_list(2000)
+    excl_coaches = {i["coach_id"] for i in ignores if i.get("kind") == "coach"}
+    hidden_coach_days = {(i.get("coach_id"), i.get("date")) for i in ignores if i.get("kind") == "coach_day"}
+    hidden_venue_days = {(i.get("venue_key"), i.get("date")) for i in ignores if i.get("kind") == "venue_day"}
+
     cq = {"role": "coach", "assigned_teams": {"$exists": True, "$ne": []}}
     if sid:
         cq["society_id"] = sid
     conflicts = []
     async for c in db.users.find(cq, {"_id": 0, "id": 1, "full_name": 1, "first_name": 1, "last_name": 1, "assigned_teams": 1, "email": 1}):
+        if c["id"] in excl_coaches:
+            continue
         tids = [t for t in (c.get("assigned_teams") or []) if t in by_team]
         if len(tids) < 2:
             continue
@@ -8140,7 +8149,7 @@ async def _compute_match_conflicts(current_user: dict):
                 slots.setdefault(d.date().isoformat(), []).append(m)
         name = c.get("full_name") or f"{c.get('last_name', '')} {c.get('first_name', '')}".strip()
         for day, ms in sorted(slots.items()):
-            if len({m.get("team_id") for m in ms}) < 2:
+            if len({m.get("team_id") for m in ms}) < 2 or (c["id"], day) in hidden_coach_days:
                 continue
             conflicts.append({
                 "coach_id": c["id"], "coach_name": name, "coach_email": c.get("email") or "", "date": day,
@@ -8175,6 +8184,8 @@ async def _compute_match_conflicts(current_user: dict):
             venue_slots.setdefault((m["_dt"].date().isoformat(), _norm_venue(m.get("venue"))), []).append(m)
     venue_conflicts = []
     for (day, _v), ms in sorted(venue_slots.items()):
+        if (_v, day) in hidden_venue_days:
+            continue
         ms = sorted(ms, key=lambda x: x["_dt"])
         cluster = [ms[0]]
         for m in ms[1:] + [None]:
@@ -8183,11 +8194,49 @@ async def _compute_match_conflicts(current_user: dict):
                 continue
             if len(cluster) > 1:
                 venue_conflicts.append({"date": day, "venue": " ".join((cluster[0].get("venue") or "").split()),
-                                        "matches": [_mrow(x) for x in cluster]})
+                                        "venue_key": _v, "matches": [_mrow(x) for x in cluster]})
             if m is not None:
                 cluster = [m]
     return {"conflicts": conflicts, "count": len(conflicts),
-            "venue_conflicts": venue_conflicts, "venue_count": len(venue_conflicts)}
+            "venue_conflicts": venue_conflicts, "venue_count": len(venue_conflicts),
+            "ignored": [{"id": i.get("id"), "kind": i.get("kind"), "label": i.get("label") or ""} for i in ignores]}
+
+
+class ConflictIgnoreRequest(BaseModel):
+    kind: str                       # "coach" | "coach_day" | "venue_day"
+    coach_id: Optional[str] = None
+    date: Optional[str] = None      # YYYY-MM-DD
+    venue_key: Optional[str] = None
+    label: Optional[str] = None     # testo mostrato nell'elenco "nascosti"
+
+
+@api_router.post("/admin/matches/conflicts/ignore")
+async def ignore_match_conflict(body: ConflictIgnoreRequest, current_user = Depends(get_current_user)):
+    """🆕 27/12/2026 — Nasconde dal report una concomitanza (o esclude un coach, es. coach virtuale)."""
+    if current_user["role"] not in (UserRole.ADMIN, UserRole.COORDINATORE):
+        raise HTTPException(status_code=403, detail="Solo admin")
+    if body.kind not in ("coach", "coach_day", "venue_day"):
+        raise HTTPException(status_code=400, detail="Tipo non valido")
+    if body.kind in ("coach", "coach_day") and not body.coach_id:
+        raise HTTPException(status_code=400, detail="coach_id mancante")
+    if body.kind != "coach" and not body.date:
+        raise HTTPException(status_code=400, detail="Data mancante")
+    if body.kind == "venue_day" and not body.venue_key:
+        raise HTTPException(status_code=400, detail="Palestra mancante")
+    doc = {"id": uuid.uuid4().hex, "society_id": current_user.get("society_id"), "kind": body.kind,
+           "coach_id": body.coach_id, "date": body.date, "venue_key": body.venue_key,
+           "label": (body.label or "")[:200], "created_by": current_user.get("id"), "created_at": datetime.utcnow()}
+    await db.match_conflict_ignores.insert_one(doc)
+    return {"ok": True, "id": doc["id"]}
+
+
+@api_router.delete("/admin/matches/conflicts/ignore/{ignore_id}")
+async def restore_match_conflict(ignore_id: str, current_user = Depends(get_current_user)):
+    """Ripristina nel report una concomitanza nascosta (rimuove solo la regola 'nascondi')."""
+    if current_user["role"] not in (UserRole.ADMIN, UserRole.COORDINATORE):
+        raise HTTPException(status_code=403, detail="Solo admin")
+    res = await db.match_conflict_ignores.delete_one({"id": ignore_id, "society_id": current_user.get("society_id")})
+    return {"ok": res.deleted_count == 1}
 
 
 @api_router.get("/admin/matches/coach-conflicts")

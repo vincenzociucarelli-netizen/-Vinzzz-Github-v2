@@ -218,6 +218,26 @@ export default function AdminMatches() {
   const [checkingConflicts, setCheckingConflicts] = useState(false);
   const [conflicts, setConflicts] = useState<any[] | null>(null);
   const [venueConflicts, setVenueConflicts] = useState<any[]>([]);
+  // 🆕 27/12/2026 — Concomitanze nascoste dall'utente (coach esclusi / giornate)
+  const [ignoredConflicts, setIgnoredConflicts] = useState<any[]>([]);
+  const conflictBtnStyle = { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 4, minHeight: 44, paddingHorizontal: 10, borderRadius: 8, borderWidth: 1, borderColor: '#DDD', backgroundColor: '#FAFAFA' };
+  const conflictBtnText = { fontSize: 12, color: '#555', fontWeight: '600' as const };
+  const ignoreConflict = async (payload: any) => {
+    try {
+      await api.post('/admin/matches/conflicts/ignore', payload);
+      await handleCheckConflicts();
+    } catch (e: any) {
+      Alert.alert('Errore', e?.response?.data?.detail || 'Operazione non riuscita');
+    }
+  };
+  const restoreConflict = async (ignoreId: string) => {
+    try {
+      await api.delete(`/admin/matches/conflicts/ignore/${ignoreId}`);
+      await handleCheckConflicts();
+    } catch (e: any) {
+      Alert.alert('Errore', e?.response?.data?.detail || 'Operazione non riuscita');
+    }
+  };
   // onlyIfAny: dopo un'importazione apre la finestra solo se ci sono concomitanze
   const handleCheckConflicts = async (onlyIfAny: boolean = false) => {
     setCheckingConflicts(true);
@@ -226,6 +246,7 @@ export default function AdminMatches() {
       const c = res.data?.conflicts || [];
       const v = res.data?.venue_conflicts || [];
       setVenueConflicts(v);
+      setIgnoredConflicts(res.data?.ignored || []);
       if (!onlyIfAny || c.length > 0 || v.length > 0) setConflicts(c);
     } catch (e: any) {
       if (!onlyIfAny) Alert.alert('Errore', e?.response?.data?.detail || 'Controllo non riuscito');
@@ -1973,6 +1994,26 @@ export default function AdminMatches() {
                       🕐 {m.time} ({m.fascia}) · <Text style={{ fontWeight: '700' }}>{m.team_name}</Text> {m.home_away === 'away' ? '@' : 'vs'} {m.opponent}{m.venue ? ` — ${m.venue}` : ''}
                     </Text>
                   ))}
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+                    <TouchableOpacity testID={`coach-conflict-hide-${idx}`} style={conflictBtnStyle}
+                      onPress={() => ignoreConflict({ kind: 'coach_day', coach_id: c.coach_id, date: c.date, label: `${c.coach_name} — ${formatConflictDate(c.date)}` })}>
+                      <Ionicons name="eye-off-outline" size={16} color="#555" />
+                      <Text style={conflictBtnText}>Nascondi questa giornata</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity testID={`coach-conflict-exclude-${idx}`} style={conflictBtnStyle}
+                      onPress={async () => {
+                        const msg = `Escludere ${c.coach_name} da tutti i controlli concomitanze (es. coach virtuale)?`;
+                        const ok = Platform.OS === 'web' ? window.confirm(msg) : await new Promise<boolean>(res =>
+                          Alert.alert('Escludi coach', msg, [
+                            { text: 'Annulla', style: 'cancel', onPress: () => res(false) },
+                            { text: 'Escludi', onPress: () => res(true) },
+                          ]));
+                        if (ok) ignoreConflict({ kind: 'coach', coach_id: c.coach_id, label: `👤 ${c.coach_name} (coach escluso)` });
+                      }}>
+                      <Ionicons name="person-remove-outline" size={16} color="#555" />
+                      <Text style={conflictBtnText}>Escludi coach</Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
               ))}
               {/* 🏟 Conflitti palestra */}
@@ -1994,8 +2035,30 @@ export default function AdminMatches() {
                       🕐 {m.time} · <Text style={{ fontWeight: '700' }}>{m.team_name}</Text> vs {m.opponent}
                     </Text>
                   ))}
+                  <View style={{ flexDirection: 'row', marginTop: 8 }}>
+                    <TouchableOpacity testID={`venue-conflict-hide-${idx}`} style={conflictBtnStyle}
+                      onPress={() => ignoreConflict({ kind: 'venue_day', venue_key: v.venue_key, date: v.date, label: `🏟 ${v.venue} — ${formatConflictDate(v.date)}` })}>
+                      <Ionicons name="eye-off-outline" size={16} color="#555" />
+                      <Text style={conflictBtnText}>Nascondi</Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
               ))}
+              {/* Concomitanze nascoste (ripristinabili) */}
+              {ignoredConflicts.length > 0 && (
+                <View style={{ marginTop: 12, marginBottom: 24 }}>
+                  <Text style={{ fontSize: 14, fontWeight: '700', color: '#555', marginBottom: 6 }}>🙈 Nascosti ({ignoredConflicts.length})</Text>
+                  {ignoredConflicts.map((i: any) => (
+                    <View key={i.id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 4 }}>
+                      <Text style={{ flex: 1, fontSize: 12, color: '#666' }}>{i.label || i.kind}</Text>
+                      <TouchableOpacity testID={`conflict-restore-${i.id}`} style={conflictBtnStyle} onPress={() => restoreConflict(i.id)}>
+                        <Ionicons name="refresh-outline" size={16} color="#1976D2" />
+                        <Text style={[conflictBtnText, { color: '#1976D2' }]}>Ripristina</Text>
+                      </TouchableOpacity>
+                    </View>
+                  ))}
+                </View>
+              )}
             </ScrollView>
           </View>
         </View>
