@@ -544,23 +544,50 @@ async def create_pending_payment_and_checkout(
 
     settings = await _get_society_stripe_settings(athlete["society_id"])
 
-    # Crea payment record PENDING (non ancora pagato)
     import uuid
-    payment_id = uuid.uuid4().hex
+    import re as _re
     now = datetime.now(timezone.utc)
-    payment_doc = {
-        "id": payment_id,
+
+    # 🐛 26/12/2026 — Se esiste già la rata PROGRAMMATA non pagata (stessa rata, stesso
+    # importo), il pagamento la completa invece di creare un nuovo record: prima restava
+    # la rata "Non pagata" accanto a quella pagata (doppione in Igiene dati).
+    def _rata_n(text: str):
+        t = (text or "").lower()
+        m = _re.search(r'rata\s*n?[°\.\s]*([1-9])', t) or _re.search(r'([1-9])\s*[aª°]?\s*rata', t)
+        return int(m.group(1)) if m else None
+
+    body_n = _rata_n(body.description)
+    reused = None
+    async for p in db.payments.find({
         "athlete_id": body.athlete_id,
-        "society_id": athlete["society_id"],
-        "amount": body.amount,
-        "description": body.description,
-        "paid": False,
-        "payment_method": "stripe_pending",
-        "created_at": now,
-        "registration_date": now,
-        "created_by": current_user.get("id"),
-    }
-    await db.payments.insert_one(payment_doc)
+        "paid": {"$ne": True},
+        "amount": {"$gte": body.amount - 0.01, "$lte": body.amount + 0.01},
+        "recurring_plan_id": {"$in": [None, ""]},
+    }):
+        pn = p.get("installment_number") if isinstance(p.get("installment_number"), int) else \
+            _rata_n(f"{p.get('installment_name') or ''} {p.get('description') or ''}")
+        if (body_n and pn == body_n) or (p.get("description") or "").strip().lower() == body.description.strip().lower():
+            reused = p
+            break
+
+    if reused:
+        payment_id = reused["id"]
+    else:
+        # Crea payment record PENDING (non ancora pagato)
+        payment_id = uuid.uuid4().hex
+        payment_doc = {
+            "id": payment_id,
+            "athlete_id": body.athlete_id,
+            "society_id": athlete["society_id"],
+            "amount": body.amount,
+            "description": body.description,
+            "paid": False,
+            "payment_method": "stripe_pending",
+            "created_at": now,
+            "registration_date": now,
+            "created_by": current_user.get("id"),
+        }
+        await db.payments.insert_one(payment_doc)
 
     # Riusa lo stesso builder di checkout URL
     # 🆕 16/07/2026 — URL dinamico: preferisci origin passato dal frontend, poi env,
@@ -604,8 +631,9 @@ async def create_pending_payment_and_checkout(
             },
         )
     except stripe.error.StripeError as e:
-        # Rollback: rimuovi il payment appena creato
-        await db.payments.delete_one({"id": payment_id})
+        # Rollback: rimuovi il payment appena creato (mai la rata programmata riusata)
+        if not reused:
+            await db.payments.delete_one({"id": payment_id})
         raise HTTPException(status_code=502, detail=f"Errore Stripe: {str(e)}")
 
     try:

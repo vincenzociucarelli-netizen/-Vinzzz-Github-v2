@@ -18345,17 +18345,51 @@ async def get_payment_duplicates(current_user = Depends(get_current_user)):
                     return d[:10]
             return ""
 
+        def _pay_day_g(p):
+            d = p.get("paid_date") or p.get("registration_date") or p.get("created_at")
+            if isinstance(d, datetime):
+                return d.date().isoformat()
+            return str(d)[:10] if d else None
+
         dup_groups = []
         for key in sorted(groups.keys()):
             plist = groups[key]
             if len(plist) <= 1:
                 continue
-            # Mantieni: il pagato se esiste, altrimenti il più vecchio. Gli altri = eliminabili.
+            # 🐛 26/12/2026 — Non tutti i record multipli della stessa rata sono doppioni:
+            # ACCONTO + SALDO pagati in date diverse (sessioni Stripe diverse) sono incassi
+            # reali. È doppione solo se:
+            #  a) due record PAGATI hanno la stessa sessione Stripe o stesso importo+giorno;
+            #  b) un record NON pagato è un segnaposto già coperto da quanto pagato;
+            #  c) più record NON pagati senza alcun pagato (tieni il più vecchio).
+            paid_l = [p for p in plist if p.get("paid")]
+            unpaid_l = [p for p in plist if not p.get("paid")]
+            to_delete = set()
+            seen_sig = {}
+            for p in sorted(paid_l, key=lambda x: str(x.get("created_at"))):
+                sigs = []
+                if p.get("stripe_session_id"):
+                    sigs.append(("s", p.get("stripe_session_id")))
+                sigs.append(("d", round(float(p.get("amount") or 0), 2), _pay_day_g(p)))
+                if any(s in seen_sig for s in sigs):
+                    to_delete.add(p.get("id"))
+                for s in sigs:
+                    seen_sig.setdefault(s, p.get("id"))
+            paid_sum = sum(float(p.get("paid_amount") or p.get("amount") or 0)
+                           for p in paid_l if p.get("id") not in to_delete)
+            if paid_l:
+                for u in unpaid_l:
+                    if paid_sum >= float(u.get("amount") or 0) - 0.01:
+                        to_delete.add(u.get("id"))
+            elif len(unpaid_l) > 1:
+                oldest = sorted(unpaid_l, key=lambda x: str(x.get("created_at")))[0].get("id")
+                to_delete |= {u.get("id") for u in unpaid_l if u.get("id") != oldest}
+            if not to_delete:
+                continue
             def _sort_key(x):
                 created = x.get("created_at")
-                return (0 if x.get("paid") else 1, str(created))
+                return (1 if x.get("id") in to_delete else 0, 0 if x.get("paid") else 1, str(created))
             ordered = sorted(plist, key=_sort_key)
-            keep_id = ordered[0].get("id")
             records = []
             for p in ordered:
                 records.append({
@@ -18366,7 +18400,7 @@ async def get_payment_duplicates(current_user = Depends(get_current_user)):
                     "paid_amount": p.get("paid_amount", 0) or 0,
                     "date": _rec_date(p),
                     "method": "Stripe (carta)" if _is_stripe_p(p) else (p.get("payment_method") or ""),
-                    "suggested_delete": p.get("id") != keep_id,
+                    "suggested_delete": p.get("id") in to_delete,
                 })
             dup_groups.append({
                 "installment_number": key,
