@@ -3929,6 +3929,27 @@ export default function AdminAthleteDetail() {
               )}
             </View>
 
+            {/* 🧪 26/12/2026 — Atleta di test (quota): pagamenti esclusi dalla contabilità */}
+            <View style={{ marginBottom: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8, paddingHorizontal: 12, backgroundColor: '#F3E5F5', borderRadius: 8, borderWidth: 1, borderColor: '#CE93D8' }}>
+              <View style={{ flex: 1, paddingRight: 8 }}>
+                <Text style={{ fontSize: 13, fontWeight: '700', color: '#6A1B9A' }}>🧪 Atleta di test</Text>
+                <Text style={{ fontSize: 11, color: '#8E24AA' }}>I suoi pagamenti non entrano in Prima Nota, riepiloghi incassi, solleciti e report commercialista</Text>
+              </View>
+              <Switch
+                testID="quota-test-flag-switch"
+                value={!!athlete?.is_test_user}
+                onValueChange={async (v) => {
+                  try {
+                    await api.patch(`/admin/athletes/${id}/test-flag`, { is_test_user: v });
+                    loadData();
+                  } catch (e: any) {
+                    const msg = e?.response?.data?.detail || 'Errore';
+                    if (Platform.OS === 'web') { window.alert(msg); } else { Alert.alert('Errore', msg); }
+                  }
+                }}
+              />
+            </View>
+
             {/* Totale Residuo */}
             {paymentSummary && (
               <View style={[styles.card, styles.residualCard]}>

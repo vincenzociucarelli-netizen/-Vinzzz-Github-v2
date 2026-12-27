@@ -7630,6 +7630,8 @@ async def get_user_detail(user_id: str, current_user = Depends(get_current_user)
         "is_accompanying_manager": bool(user.get("is_accompanying_manager", False)),
         # 🆕 Permesso registrazione presenze manuale (deve persistere al reload)
         "can_manual_attendance": bool(user.get("can_manual_attendance", False)),
+        # 🐛 26/12/2026 — flag "Utente di test" (prima non tornava: lo switch sembrava sempre spento)
+        "is_test_user": bool(user.get("is_test_user", False)),
         # Photo
         "profile_photo": user.get("profile_photo"),
         "profile_photo_artistic": user.get("profile_photo_artistic"),
@@ -17747,7 +17749,7 @@ async def get_solleciti(current_user = Depends(get_current_user)):
     society_id = current_user.get("society_id")
     # 🚀 18/08/2026 PERF — projection: escludi le foto base64 pesanti.
     athletes = await db.athletes.find(
-        {"society_id": society_id, "is_withdrawn": {"$ne": True}},
+        {"society_id": society_id, "is_withdrawn": {"$ne": True}, "is_test_user": {"$ne": True}},
         {"athlete_photo": 0, "athlete_photo_artistic": 0, "doc_back_image": 0,
          "doc_front_image": 0, "id_back": 0, "id_front": 0, "document_back": 0,
          "document_front": 0, "privacy_signature": 0, "receipt_signature_base64": 0,
@@ -18490,7 +18492,7 @@ async def get_rate_summary(current_user = Depends(get_current_user)):
 
     society_id = current_user.get("society_id")
     athletes = await db.athletes.find(
-        {"society_id": society_id, "is_withdrawn": {"$ne": True}},
+        {"society_id": society_id, "is_withdrawn": {"$ne": True}, "is_test_user": {"$ne": True}},
         {"id": 1, "team_id": 1, "discount_amount": 1},
     ).to_list(20000)
     teams = await db.teams.find({"society_id": society_id} if society_id else {}).to_list(300)
@@ -41309,6 +41311,7 @@ async def export_compensation_summary_xlsx(
         {
             "society_id": society_id,
             "role": {"$in": list(compensated_roles)},
+            "is_test_user": {"$ne": True},  # 🆕 26/12/2026 utenti di test esclusi
         },
         {
             "_id": 0, "id": 1, "first_name": 1, "last_name": 1, "role": 1,
@@ -41323,7 +41326,7 @@ async def export_compensation_summary_xlsx(
 
     # === Recupera athlete records PRO della società ===
     athletes_cursor = db.athletes.find(
-        {"society_id": society_id, "$or": [{"is_compensated": True}, {"monthly_compensation": {"$gt": 0}}]},
+        {"society_id": society_id, "is_test_user": {"$ne": True}, "$or": [{"is_compensated": True}, {"monthly_compensation": {"$gt": 0}}]},
         {
             "_id": 0, "id": 1, "first_name": 1, "last_name": 1,
             "monthly_compensation": 1, "contract_start_date": 1, "contract_end_date": 1,

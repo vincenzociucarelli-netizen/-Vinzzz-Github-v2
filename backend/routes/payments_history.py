@@ -19,6 +19,16 @@ from pydantic import BaseModel
 from database import db
 from auth_utils import get_current_user
 
+async def _exclude_test_athletes(payments: list) -> list:
+    """🆕 26/12/2026 — I pagamenti degli atleti segnati come "di test" non entrano in contabilità."""
+    ids = {p.get("athlete_id") for p in payments if p.get("athlete_id")}
+    if not ids:
+        return payments
+    test_ids = {a["id"] async for a in db.athletes.find(
+        {"id": {"$in": list(ids)}, "is_test_user": True}, {"_id": 0, "id": 1})}
+    return [p for p in payments if p.get("athlete_id") not in test_ids] if test_ids else payments
+
+
 router = APIRouter()
 
 
@@ -128,6 +138,7 @@ async def get_payments_history(
     # Pagamenti: match per società diretta OR per atleta della società (copre record legacy)
     query = {"$or": [{"society_id": society_id}, {"athlete_id": {"$in": athlete_ids}}]}
     payments = await db.payments.find(query).to_list(100000)
+    payments = await _exclude_test_athletes(payments)  # 🆕 26/12/2026 atleti di test fuori dalla contabilità
 
     # 🆕 Piani ricorrenti: per consolidare gli addebiti in un'unica riga nello storico
     rec_plans_list = await db.recurring_plans.find({"society_id": society_id}).to_list(100000)
@@ -323,6 +334,7 @@ async def get_income_summary(
     athlete_ids = [a["id"] for a in await db.athletes.find({"society_id": society_id}, {"id": 1}).to_list(20000)]
     query = {"$or": [{"society_id": society_id}, {"athlete_id": {"$in": athlete_ids}}]}
     payments = await db.payments.find(query).to_list(100000)
+    payments = await _exclude_test_athletes(payments)  # 🆕 26/12/2026 atleti di test fuori dalla contabilità
 
     d_from = _to_date(date_from)
     d_to = _to_date(date_to)
@@ -441,6 +453,7 @@ async def get_refunds_report(
         ]
     }
     payments = await db.payments.find(query).to_list(100000)
+    payments = await _exclude_test_athletes(payments)  # 🆕 26/12/2026 atleti di test fuori dalla contabilità
 
     d_from = _to_date(date_from)
     d_to = _to_date(date_to)
@@ -545,6 +558,7 @@ async def get_installment_reminders(current_user=Depends(get_current_user)):
             e["role"] = r.get("role")
 
     payments = await db.payments.find({"athlete_id": {"$in": athlete_ids}}).to_list(100000)
+    payments = await _exclude_test_athletes(payments)  # 🆕 26/12/2026 atleti di test fuori dalla contabilità
     pay_by_ath: dict = {}
     for p in payments:
         pay_by_ath.setdefault(p.get("athlete_id"), []).append(p)
@@ -756,6 +770,7 @@ async def get_income_detail(current_user=Depends(get_current_user)):
     team_map = {t["id"]: t.get("name", "") for t in teams}
 
     payments = await db.payments.find({"athlete_id": {"$in": athlete_ids}}).to_list(100000)
+    payments = await _exclude_test_athletes(payments)  # 🆕 26/12/2026 atleti di test fuori dalla contabilità
 
     rows = []
     incassato = 0.0
