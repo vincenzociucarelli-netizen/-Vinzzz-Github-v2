@@ -8115,12 +8115,12 @@ async def get_coach_match_conflicts(current_user = Depends(get_current_user)):
         d = m.get("date")
         if isinstance(d, str):
             try:
-                d = datetime.fromisoformat(d.replace("Z", "+00:00"))
+                d = datetime.fromisoformat(d.replace("Z", "+00:00")).replace(tzinfo=None)
             except Exception:
                 continue
         if not isinstance(d, datetime):
             continue
-        m["_dt"] = d
+        m["_dt"] = d.replace(tzinfo=None)
         by_team.setdefault(m.get("team_id"), []).append(m)
 
     def _fascia(h: int) -> str:
@@ -8148,12 +8148,47 @@ async def get_coach_match_conflicts(current_user = Depends(get_current_user)):
                 "matches": [{
                     "id": m.get("id"), "team_name": m.get("team_name") or teams.get(m.get("team_id")) or "",
                     "time": m["_dt"].strftime("%H:%M"), "fascia": _fascia(m["_dt"].hour),
+                    "opponent": m.get("opponent") or "",
                     "venue": m.get("venue") or "", "home_away": m.get("home_away") or "",
                     "match_number": m.get("match_number") or "",
                 } for m in sorted(ms, key=lambda x: x["_dt"])],
             })
     conflicts.sort(key=lambda x: (x["date"], x["coach_name"]))
-    return {"conflicts": conflicts, "count": len(conflicts)}
+
+    # 🆕 27/12/2026 — Conflitti PALESTRA: due gare IN CASA nella stessa palestra, stesso
+    # giorno, con inizio a meno di 2 ore l'una dall'altra (una gara dura circa 2 ore).
+    def _norm_venue(v: str) -> str:
+        return " ".join((v or "").lower().replace(".", " ").split())
+
+    def _mrow(m):
+        return {
+            "id": m.get("id"), "team_name": m.get("team_name") or teams.get(m.get("team_id")) or "",
+            "time": m["_dt"].strftime("%H:%M"), "fascia": _fascia(m["_dt"].hour),
+            "opponent": m.get("opponent") or "", "venue": m.get("venue") or "",
+            "home_away": m.get("home_away") or "", "match_number": m.get("match_number") or "",
+        }
+
+    venue_slots: dict = {}
+    for ms in by_team.values():
+        for m in ms:
+            if (m.get("home_away") or "home") != "home" or not _norm_venue(m.get("venue")):
+                continue
+            venue_slots.setdefault((m["_dt"].date().isoformat(), _norm_venue(m.get("venue"))), []).append(m)
+    venue_conflicts = []
+    for (day, _v), ms in sorted(venue_slots.items()):
+        ms = sorted(ms, key=lambda x: x["_dt"])
+        cluster = [ms[0]]
+        for m in ms[1:] + [None]:
+            if m is not None and (m["_dt"] - cluster[-1]["_dt"]).total_seconds() < 2 * 3600:
+                cluster.append(m)
+                continue
+            if len(cluster) > 1:
+                venue_conflicts.append({"date": day, "venue": " ".join((cluster[0].get("venue") or "").split()),
+                                        "matches": [_mrow(x) for x in cluster]})
+            if m is not None:
+                cluster = [m]
+    return {"conflicts": conflicts, "count": len(conflicts),
+            "venue_conflicts": venue_conflicts, "venue_count": len(venue_conflicts)}
 
 
 @api_router.get("/matches")

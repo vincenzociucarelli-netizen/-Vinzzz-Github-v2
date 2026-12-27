@@ -126,8 +126,11 @@ export const generateMatchCalendarHTML = (d: MatchCalendarPDFData): string => {
 </body></html>`;
 };
 
-export const downloadMatchCalendarPDF = async (d: MatchCalendarPDFData) => {
-  const html = generateMatchCalendarHTML(d);
+export const downloadMatchCalendarPDF = async (d: MatchCalendarPDFData) =>
+  printHtmlDocument(generateMatchCalendarHTML(d), d.fileName, 'Calendario Gare');
+
+// Stampa/condivide un documento HTML come PDF (web: finestra di stampa; mobile: expo-print)
+export const printHtmlDocument = async (html: string, fileName: string, dialogTitle: string) => {
   if (Platform.OS === 'web') {
     const w = window.open('', '_blank');
     if (w) {
@@ -138,7 +141,7 @@ export const downloadMatchCalendarPDF = async (d: MatchCalendarPDFData) => {
       const blob = new Blob([html], { type: 'text/html' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = url; a.download = `${d.fileName}.html`;
+      a.href = url; a.download = `${fileName}.html`;
       document.body.appendChild(a); a.click(); document.body.removeChild(a);
       URL.revokeObjectURL(url);
     }
@@ -148,11 +151,11 @@ export const downloadMatchCalendarPDF = async (d: MatchCalendarPDFData) => {
     try {
       const { uri } = await Print.printToFileAsync({ html });
       if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: 'Calendario Gare', UTI: 'com.adobe.pdf' });
+        await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle, UTI: 'com.adobe.pdf' });
       } else {
         await Print.printAsync({ html });
       }
-    } catch (e) {
+    } catch {
       await Print.printAsync({ html });
     }
   }

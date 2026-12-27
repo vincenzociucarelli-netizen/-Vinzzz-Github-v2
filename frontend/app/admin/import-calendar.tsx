@@ -101,6 +101,7 @@ export default function ImportCalendarScreen() {
   // Import
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<any>(null);
+  const [conflictSummary, setConflictSummary] = useState<{ coach: number; venue: number } | null>(null);
   
   // Loading states
   const [loadingRegions, setLoadingRegions] = useState(true);
@@ -389,6 +390,11 @@ export default function ImportCalendarScreen() {
       });
       setImportResult(response.data);
       setStep(4);
+      // 🆕 27/12/2026 — controllo immediato concomitanze
+      setConflictSummary(null);
+      api.get('/admin/matches/coach-conflicts')
+        .then(r => setConflictSummary({ coach: r.data?.count || 0, venue: r.data?.venue_count || 0 }))
+        .catch(() => {});
     } catch (error: any) {
       showAlert('Errore', error.response?.data?.detail || 'Errore durante importazione');
     } finally {
@@ -867,6 +873,23 @@ export default function ImportCalendarScreen() {
             </Text>
           </View>
         )}
+
+        {/* 🆕 27/12/2026 — Avviso immediato gare concomitanti (coach / palestra) */}
+        {conflictSummary && (conflictSummary.coach > 0 || conflictSummary.venue > 0) ? (
+          <TouchableOpacity
+            testID="import-conflicts-warning"
+            onPress={() => router.push('/admin/matches?checkConflicts=1')}
+            style={{ backgroundColor: '#FFEBEE', borderRadius: 10, padding: 14, marginTop: 12, borderLeftWidth: 4, borderLeftColor: '#D32F2F', alignSelf: 'stretch' }}
+          >
+            <Text style={{ fontSize: 14, fontWeight: '700', color: '#B71C1C' }}>⚠️ Gare concomitanti trovate</Text>
+            <Text style={{ fontSize: 13, color: '#333', marginTop: 4 }}>
+              Coach con più gare nello stesso giorno: {conflictSummary.coach}{'\n'}Stessa palestra in casa a meno di 2 ore: {conflictSummary.venue}
+            </Text>
+            <Text style={{ fontSize: 13, color: '#D32F2F', fontWeight: '600', marginTop: 6 }}>Tocca per vedere l'elenco →</Text>
+          </TouchableOpacity>
+        ) : conflictSummary ? (
+          <Text style={{ fontSize: 13, color: '#2E7D32', marginTop: 12 }} testID="import-conflicts-none">✅ Nessuna gara concomitante per coach o palestre</Text>
+        ) : null}
 
         <View style={styles.buttonRow}>
           <TouchableOpacity

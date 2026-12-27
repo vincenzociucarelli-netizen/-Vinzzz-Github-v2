@@ -1,0 +1,39 @@
+{
+  "summary": "Tested coach/venue match-conflicts feature. Backend GET /api/admin/matches/coach-conflicts tested with synthetic TEST_ data (3 teams, coach with assigned_teams, 10 matches) in admin vincenzo's society: coach same-day conflict, future-only filter, venue normalization (case/dots/spaces), <2h rule (exactly 2h not flagged), away ignored, auth (401/403 for unauth and coach). 8/9 passed initially: coach-conflict match rows were missing 'opponent' so the UI showed 'vs  — venue' and the PDF had an empty Avversario column. T1 FIXED this with a one-line backend change; now 9/9 pass. Frontend (390x844): coach-conflicts-btn opens the 'Gare concomitanti' modal with '👥 Coach (1)' and '🏟 Palestra (1)' plus cards coach-conflict-0 / venue-conflict-0. The PDF button opens a print window titled 'Gare concomitanti — Pallavolo Perugia SSD a RL' with both tables and no JS errors. The close button works. ?checkConflicts=1 opens the modal automatically. Import-calendar step 4 box was checked only by reading the code (the real FIPAV import was not run). All synthetic data removed (verified 0 TEST_ records).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/admin/matches/coach-conflicts", "issue": "FIXED by T1: coach conflict match rows had no 'opponent' field (the venue rows did), so the modal showed 'vs ' with no opponent and the PDF Avversario column was empty."},
+      {"endpoint": "GET /api/admin/matches/coach-conflicts", "issue": "The venue conflict title uses the raw venue string of the first match in the group (e.g. '  palatest   x '), so it can show untrimmed or odd casing. Suggest showing a trimmed or most-common spelling."},
+      {"endpoint": "GET /api/admin/matches/coach-conflicts", "issue": "Venue grouping is chained: 10:00, 11:30 and 13:00 end up in one group even though 10:00 and 13:00 are 3h apart. Acceptable, but document it or compare against the group's first match."},
+      {"endpoint": "GET /api/admin/matches/coach-conflicts", "issue": "If any match.date is a string with 'Z', fromisoformat gives a timezone-aware datetime. Subtracting it from (or sorting it with) naive datetimes raises TypeError, which becomes a 500. Low risk because dates are stored as naive datetimes. Also, when society_id is missing, the query is not filtered by society."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/admin/matches header", "issues": ["Header toolbar overflows on mobile: document scrollWidth 400 vs viewport 390; the 'Scarica' and '+' buttons are cut off at the right edge.", "coach-conflicts-btn is 37x36, below the 44x44 touch target."]},
+      {"screen": "Gare concomitanti modal", "issues": ["Close icon coach-conflicts-close is 17x24 with no hitSlop, below 44x44.", "PDF button is 36px tall (minHeight 36)."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_match_conflicts.py", "/app/backend/tests/conflicts_seed.py", "/app/test_reports/pytest/pytest_match_conflicts.xml"],
+  "action_items": [
+    "Keep T1's fix in server.py get_coach_match_conflicts (added 'opponent' to coach conflict match rows) or reuse the _mrow helper for both lists (DRY).",
+    "Show a clean display name for the venue in the venue conflict title.",
+    "Make the /admin/matches header toolbar fit 390px (wrap it or move secondary actions into a menu) and raise touch targets to 44px (conflicts button, modal close)."
+  ],
+  "critical_code_review_comments": [
+    "Coach and venue match-row dicts are duplicated; the coach list should use _mrow too.",
+    "matches.tsx (2636 lines) and import-calendar.tsx (1327 lines) are over 700 lines; the new modal uses inline styles instead of StyleSheet.",
+    "The import-calendar step 4 code is correct: it calls coach-conflicts after a successful import-selected, shows import-conflicts-warning (tap goes to /admin/matches?checkConflicts=1) or import-conflicts-none, and ignores errors silently.",
+    "The matches.tsx Excel import calls handleCheckConflicts(true), which opens the modal only if there are conflicts."
+  ],
+  "updated_files": ["/app/backend/server.py (added opponent to coach conflict rows)", "/app/backend/tests/test_match_conflicts.py", "/app/backend/tests/conflicts_seed.py"],
+  "success_rate": {"backend": "100% (9/9 after fix; 8/9 before)", "frontend": "100% of tested flows"},
+  "seed_data_creation": "Synthetic TEST_ teams/coach/matches created via conflicts_seed.py and deleted by id (verified 0 left).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run 'python3 /app/backend/tests/conflicts_seed.py seed' to create UI data (ids are saved to /tmp/conflicts_seed_ids.json) and '... cleanup' to remove it. The pytest fixture seeds and cleans up by itself. pytest.ini has no xdist, so do not pass -n. To log in on the web, click the 'Accetta tutti' cookie banner, then click 'Accedi' (pressing Enter does not submit)."
+}
