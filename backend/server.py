@@ -8239,6 +8239,25 @@ async def restore_match_conflict(ignore_id: str, current_user = Depends(get_curr
     return {"ok": res.deleted_count == 1}
 
 
+class MatchHighlightRequest(BaseModel):
+    off: bool
+
+
+@api_router.patch("/admin/matches/{match_id}/conflict-highlight")
+async def set_match_conflict_highlight(match_id: str, body: MatchHighlightRequest, current_user = Depends(get_current_user)):
+    """🆕 28/12/2026 — Disattiva/riattiva l'evidenziazione 'concomitante' su una singola gara
+    (es. Serie D ore 17 e 1^ Div ore 19 dello stesso coach: consecutive e volute)."""
+    if current_user["role"] not in (UserRole.ADMIN, UserRole.COORDINATORE):
+        raise HTTPException(status_code=403, detail="Solo admin")
+    q = {"id": match_id}
+    if current_user.get("society_id"):
+        q["society_id"] = current_user["society_id"]
+    res = await db.matches.update_one(q, {"$set": {"conflict_highlight_off": bool(body.off)}})
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Gara non trovata")
+    return {"ok": True, "conflict_highlight_off": bool(body.off)}
+
+
 @api_router.get("/admin/matches/coach-conflicts")
 async def get_coach_match_conflicts(current_user = Depends(get_current_user)):
     return await _compute_match_conflicts(current_user)

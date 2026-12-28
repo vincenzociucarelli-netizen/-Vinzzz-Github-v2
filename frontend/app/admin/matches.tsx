@@ -29,6 +29,7 @@ import * as XLSX from 'xlsx';
 
 interface Match {
   id: string;
+  conflict_highlight_off?: boolean;
   team_id: string;
   team_name: string;
   match_number?: string;
@@ -152,6 +153,31 @@ export default function AdminMatches() {
     notes: '',
   });
 
+  // 🆕 28/12/2026 — Evidenziazione nell'elenco delle gare concomitanti (coach / palestra)
+  const [conflictMap, setConflictMap] = useState<Record<string, { coaches: string[]; venue: boolean }>>({});
+  const loadConflictMap = async () => {
+    try {
+      const res = await api.get('/admin/matches/coach-conflicts');
+      const map: Record<string, { coaches: string[]; venue: boolean }> = {};
+      const get = (id: string) => (map[id] = map[id] || { coaches: [], venue: false });
+      (res.data?.conflicts || []).forEach((c: any) => c.matches.forEach((m: any) => {
+        const e = get(m.id); if (!e.coaches.includes(c.coach_name)) e.coaches.push(c.coach_name);
+      }));
+      (res.data?.venue_conflicts || []).forEach((v: any) => v.matches.forEach((m: any) => { get(m.id).venue = true; }));
+      setConflictMap(map);
+    } catch {
+      // evidenziazione best-effort
+    }
+  };
+  const toggleConflictHighlight = async (matchId: string, off: boolean) => {
+    try {
+      await api.patch(`/admin/matches/${matchId}/conflict-highlight`, { off });
+      setMatches((prev: any[]) => prev.map(m => (m.id === matchId ? { ...m, conflict_highlight_off: off } : m)));
+    } catch (e: any) {
+      Alert.alert('Errore', e?.response?.data?.detail || 'Operazione non riuscita');
+    }
+  };
+
   const loadData = async () => {
     try {
       const [matchesRes, teamsRes, remRes] = await Promise.all([
@@ -162,6 +188,7 @@ export default function AdminMatches() {
       setMatches(matchesRes.data);
       setTeams(teamsRes.data);
       setFollowedTeams(new Set<string>(remRes.data?.followed_teams || []));
+      loadConflictMap();
     } catch (error) {
       console.error('Error loading data:', error);
     } finally {
@@ -247,6 +274,7 @@ export default function AdminMatches() {
       const v = res.data?.venue_conflicts || [];
       setVenueConflicts(v);
       setIgnoredConflicts(res.data?.ignored || []);
+      loadConflictMap();
       if (!onlyIfAny || c.length > 0 || v.length > 0) setConflicts(c);
     } catch (e: any) {
       if (!onlyIfAny) Alert.alert('Errore', e?.response?.data?.detail || 'Controllo non riuscito');
@@ -1553,7 +1581,7 @@ export default function AdminMatches() {
                 return (
                 <TouchableOpacity
                   key={match.id}
-                  style={styles.matchCard}
+                  style={[styles.matchCard, conflictMap[match.id] && !match.conflict_highlight_off && styles.matchCardConflict]}
                   onPress={() => openEditModal(match)}
                   activeOpacity={0.7}
                 >
@@ -1577,6 +1605,37 @@ export default function AdminMatches() {
                   <Text style={[styles.matchTeam, { color: championshipColor(match.team_name) }]}>
                     {match.team_name}{match.match_number ? ` - gara ${match.match_number}` : ''}
                   </Text>
+                  {/* 🆕 28/12/2026 — Evidenziazione concomitanza (disattivabile sulla singola gara) */}
+                  {conflictMap[match.id] && (
+                    !match.conflict_highlight_off ? (
+                      <View style={styles.conflictBanner} testID={`match-conflict-${match.id}`}>
+                        <View style={{ flex: 1 }}>
+                          {conflictMap[match.id].coaches.length > 0 && (
+                            <Text style={styles.conflictBannerText}>⚠️ Coach con altra gara oggi: {conflictMap[match.id].coaches.join(', ')}</Text>
+                          )}
+                          {conflictMap[match.id].venue && (
+                            <Text style={styles.conflictBannerText}>🏟 Stessa palestra a meno di 2 ore</Text>
+                          )}
+                        </View>
+                        <TouchableOpacity
+                          testID={`match-conflict-off-${match.id}`}
+                          onPress={(e) => { e.stopPropagation(); toggleConflictHighlight(match.id, true); }}
+                          style={styles.conflictBannerBtn}
+                        >
+                          <Ionicons name="eye-off-outline" size={16} color="#B71C1C" />
+                          <Text style={{ fontSize: 11, color: '#B71C1C', fontWeight: '700' }}>Non evidenziare</Text>
+                        </TouchableOpacity>
+                      </View>
+                    ) : (
+                      <TouchableOpacity
+                        testID={`match-conflict-on-${match.id}`}
+                        onPress={(e) => { e.stopPropagation(); toggleConflictHighlight(match.id, false); }}
+                        style={{ minHeight: 32, justifyContent: 'center', marginVertical: 2 }}
+                      >
+                        <Text style={{ fontSize: 11, color: '#888' }}>✔︎ Concomitanza accettata · <Text style={{ color: '#1976D2', fontWeight: '600' }}>evidenzia di nuovo</Text></Text>
+                      </TouchableOpacity>
+                    )
+                  )}
                   <Text style={styles.matchVs}>vs {match.opponent}</Text>
                   <View style={styles.matchDetails}>
                     <View style={styles.matchDetailItem}>
@@ -2529,6 +2588,37 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 12,
     fontWeight: '700',
+  },
+  matchCardConflict: {
+    borderWidth: 2,
+    borderColor: '#D32F2F',
+    backgroundColor: '#FFF8F8',
+  },
+  conflictBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FFEBEE',
+    borderRadius: 8,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    marginVertical: 6,
+  },
+  conflictBannerText: {
+    fontSize: 12,
+    color: '#B71C1C',
+    fontWeight: '600',
+  },
+  conflictBannerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    minHeight: 40,
+    paddingHorizontal: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#EF9A9A',
+    backgroundColor: '#fff',
   },
   matchCard: {
     backgroundColor: '#fff',
