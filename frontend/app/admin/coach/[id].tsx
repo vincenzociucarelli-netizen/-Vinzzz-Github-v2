@@ -20,6 +20,7 @@ import { chooseResetMode } from '../../../src/utils/compensationAdmin';
 import { Picker } from '@react-native-picker/picker';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import api from '../../../src/services/api';
+import OfflineAnagraficaCard from '../../../src/components/admin/OfflineAnagraficaCard';
 import CompensationSummaryCard from '../../../src/components/compensation/CompensationSummaryCard';
 import AdminConsentView from '../../../src/components/AdminConsentView';
 import AdminRoleChange from '../../../src/components/AdminRoleChange';
@@ -844,6 +845,7 @@ export default function AdminCoachDetail() {
         style={styles.content}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       >
+        {coach && (<OfflineAnagraficaCard key={coach.id + String((coach as any).fiscal_code || '')} user={coach} onSaved={loadData} />)}
         {(isDualRole || (coach as any)?.linked_athlete_id) && (coach as any)?.linked_athlete_id && (
           <View style={{ margin: 12, backgroundColor: '#E3F2FD', borderRadius: 12, padding: 12, borderLeftWidth: 4, borderLeftColor: '#1565C0' }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>

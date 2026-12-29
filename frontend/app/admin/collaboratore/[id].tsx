@@ -19,6 +19,7 @@ import { chooseResetMode } from '../../../src/utils/compensationAdmin';
 import { Picker } from '@react-native-picker/picker';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import api from '../../../src/services/api';
+import OfflineAnagraficaCard from '../../../src/components/admin/OfflineAnagraficaCard';
 import CompensationSummaryCard from '../../../src/components/compensation/CompensationSummaryCard';
 import AdminConsentView from '../../../src/components/AdminConsentView';
 import AdminRoleChange from '../../../src/components/AdminRoleChange';
@@ -627,6 +628,7 @@ export default function AdminCollaboratoreDetail() {
         style={styles.content}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); loadData(); }} />}
       >
+        {collaboratore && (<OfflineAnagraficaCard key={collaboratore.id + String((collaboratore as any).fiscal_code || '')} user={collaboratore} onSaved={loadData} />)}
         {/* 🆕 01/07/2026 — Banner "Compenso da riconfermare" (post-import stagionale) */}
         {(collaboratore as any)?.pro_data_pending_review && (
           <View style={{ margin: 12, padding: 12, backgroundColor: '#FFEBEE', borderLeftWidth: 4, borderLeftColor: '#C62828', borderRadius: 8, flexDirection: 'row', alignItems: 'center', gap: 10 }}>

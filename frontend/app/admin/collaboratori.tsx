@@ -57,6 +57,27 @@ export default function CollaboratoreesScreen() {
   const [teamsModalVisible, setTeamsModalVisible] = useState(false);
   const [selectedTeamIds, setSelectedTeamIds] = useState<string[]>([]);
   const [exporting, setExporting] = useState(false);
+  // 🆕 28/12/2026 — Nuovo lavoratore sportivo creato dall'admin (senza accesso all'app)
+  const [offlineVisible, setOfflineVisible] = useState(false);
+  const [offlineSaving, setOfflineSaving] = useState(false);
+  const [offlineForm, setOfflineForm] = useState({ role: 'collaboratore', first_name: '', last_name: '', fiscal_code: '', email: '', phone: '' });
+  const createOfflineWorker = async () => {
+    if (!offlineForm.first_name.trim() || !offlineForm.last_name.trim()) {
+      Alert.alert('Dati mancanti', 'Nome e cognome sono obbligatori');
+      return;
+    }
+    setOfflineSaving(true);
+    try {
+      const r = await api.post('/admin/offline-workers', offlineForm);
+      setOfflineVisible(false);
+      setOfflineForm({ role: 'collaboratore', first_name: '', last_name: '', fiscal_code: '', email: '', phone: '' });
+      router.push(`/admin/${r.data.role}/${r.data.id}` as any);
+    } catch (e: any) {
+      Alert.alert('Errore', e?.response?.data?.detail || 'Creazione non riuscita');
+    } finally {
+      setOfflineSaving(false);
+    }
+  };
   
   // Compensation modal state
   const [compensationModalVisible, setCompensationModalVisible] = useState(false);
@@ -424,6 +445,9 @@ export default function CollaboratoreesScreen() {
           <View style={{ backgroundColor: "#fff", borderRadius: 20, padding: 8, shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 4, elevation: 5 }}><Ionicons name="home" size={20} color="#007AFF" /></View>
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Collaboratore</Text>
+        <TouchableOpacity onPress={() => setOfflineVisible(true)} testID="offline-worker-add-btn" style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', marginRight: 4 }}>
+          <Ionicons name="person-add-outline" size={22} color="#fff" />
+        </TouchableOpacity>
         <TouchableOpacity onPress={handleExport} disabled={exporting}>
           {exporting ? (
             <ActivityIndicator size="small" color="#fff" />
@@ -654,6 +678,56 @@ export default function CollaboratoreesScreen() {
                   ) : (
                     <Text style={styles.approveBtnText}>✓ Approva Collaboratore</Text>
                   )}
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* 🆕 28/12/2026 — Modal nuovo lavoratore sportivo senza app */}
+      <Modal visible={offlineVisible} transparent animationType="fade" onRequestClose={() => setOfflineVisible(false)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', padding: 16 }}>
+          <View style={{ backgroundColor: '#fff', borderRadius: 16, padding: 20, maxHeight: '90%' }} testID="offline-worker-modal">
+            <ScrollView keyboardShouldPersistTaps="handled">
+              <Text style={{ fontSize: 18, fontWeight: '700', color: '#333', marginBottom: 6 }}>➕ Nuovo lavoratore sportivo</Text>
+              <Text style={{ fontSize: 12, color: '#666', marginBottom: 12, lineHeight: 17 }}>
+                Per chi non si registra e non usa l'app: lo crei tu con i dati che ti ha fornito. Non riceve inviti né credenziali. Dopo la creazione completi anagrafica, IBAN e compenso nella sua scheda e le quietanze si firmano su carta.
+              </Text>
+              <Text style={{ fontSize: 13, fontWeight: '600', color: '#555', marginBottom: 6 }}>Ruolo</Text>
+              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
+                {[['collaboratore', 'Collaboratore'], ['coach', 'Coach'], ['dirigente', 'Dirigente']].map(([v, l]) => (
+                  <TouchableOpacity key={v} testID={`offline-role-${v}`} onPress={() => setOfflineForm(f => ({ ...f, role: v }))}
+                    style={{ minHeight: 40, paddingHorizontal: 14, borderRadius: 20, justifyContent: 'center', borderWidth: 1, borderColor: offlineForm.role === v ? '#007AFF' : '#DDD', backgroundColor: offlineForm.role === v ? '#E3F2FD' : '#fff' }}>
+                    <Text style={{ color: offlineForm.role === v ? '#007AFF' : '#555', fontWeight: '600' }}>{l}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              {([
+                ['last_name', 'Cognome *', 'characters'],
+                ['first_name', 'Nome *', 'characters'],
+                ['fiscal_code', 'Codice fiscale', 'characters'],
+                ['phone', 'Telefono (facoltativo)', 'none'],
+                ['email', 'Email (facoltativa, per inviargli copia dei documenti)', 'none'],
+              ] as const).map(([k, label, cap]) => (
+                <View key={k} style={{ marginBottom: 10 }}>
+                  <Text style={{ fontSize: 13, fontWeight: '600', color: '#555', marginBottom: 4 }}>{label}</Text>
+                  <TextInput
+                    testID={`offline-${k}`}
+                    value={(offlineForm as any)[k]}
+                    onChangeText={(t) => setOfflineForm(f => ({ ...f, [k]: t }))}
+                    autoCapitalize={cap as any}
+                    keyboardType={k === 'email' ? 'email-address' : k === 'phone' ? 'phone-pad' : 'default'}
+                    style={{ borderWidth: 1, borderColor: '#DDD', borderRadius: 10, paddingHorizontal: 12, minHeight: 44, fontSize: 15, color: '#333' }}
+                  />
+                </View>
+              ))}
+              <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
+                <TouchableOpacity onPress={() => setOfflineVisible(false)} style={{ flex: 1, minHeight: 44, borderRadius: 10, backgroundColor: '#EEE', alignItems: 'center', justifyContent: 'center' }}>
+                  <Text style={{ color: '#555', fontWeight: '600' }}>Annulla</Text>
+                </TouchableOpacity>
+                <TouchableOpacity testID="offline-worker-save" onPress={createOfflineWorker} disabled={offlineSaving} style={{ flex: 1, minHeight: 44, borderRadius: 10, backgroundColor: '#007AFF', alignItems: 'center', justifyContent: 'center', opacity: offlineSaving ? 0.6 : 1 }}>
+                  {offlineSaving ? <ActivityIndicator color="#fff" /> : <Text style={{ color: '#fff', fontWeight: '700' }}>Crea e completa scheda</Text>}
                 </TouchableOpacity>
               </View>
             </ScrollView>

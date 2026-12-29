@@ -7632,6 +7632,10 @@ async def get_user_detail(user_id: str, current_user = Depends(get_current_user)
         "can_manual_attendance": bool(user.get("can_manual_attendance", False)),
         # 🐛 26/12/2026 — flag "Utente di test" (prima non tornava: lo switch sembrava sempre spento)
         "is_test_user": bool(user.get("is_test_user", False)),
+        # 🆕 28/12/2026 — lavoratore creato dall'admin (senza app) + campi anagrafica completa
+        "offline_account": bool(user.get("offline_account", False)),
+        "province_of_birth": user.get("province_of_birth") or user.get("birth_province"),
+        "nationality": user.get("nationality"),
         # Photo
         "profile_photo": user.get("profile_photo"),
         "profile_photo_artistic": user.get("profile_photo_artistic"),
@@ -7808,6 +7812,22 @@ async def update_user(user_id: str, data: dict, current_user = Depends(get_curre
                   "coach_license_number", "coach_license_level"]:
         if field in data and data[field] is not None:
             update_data[field] = data[field]
+
+    # 🆕 28/12/2026 — Lavoratore senza app: l'admin inserisce l'anagrafica fornita e firmata
+    # su carta, e il compenso vale come accettato (accordo firmato a penna).
+    if user.get("offline_account"):
+        for field in ["place_of_birth", "country_of_birth", "province_of_birth", "nationality",
+                      "address", "city", "postal_code", "province", "iban", "account_holder"]:
+            if field in data and data[field] is not None:
+                update_data[field] = str(data[field]).strip()
+        if data.get("date_of_birth"):
+            try:
+                update_data["date_of_birth"] = datetime.fromisoformat(str(data["date_of_birth"])[:10])
+            except ValueError:
+                raise HTTPException(status_code=400, detail="Data di nascita non valida (AAAA-MM-GG)")
+        if "compensation_accepted" in update_data or "monthly_compensation" in update_data:
+            update_data["compensation_accepted"] = True
+            update_data.pop("compensation_reaccept_reason", None)
     
     if update_data:
         await db.users.update_one(
@@ -8261,6 +8281,52 @@ async def set_match_conflict_highlight(match_id: str, body: MatchHighlightReques
 @api_router.get("/admin/matches/coach-conflicts")
 async def get_coach_match_conflicts(current_user = Depends(get_current_user)):
     return await _compute_match_conflicts(current_user)
+
+
+# 🆕 28/12/2026 — Lavoratore sportivo creato dall'ADMIN (non usa l'app: nessun accesso)
+class OfflineWorkerCreate(BaseModel):
+    role: str = "collaboratore"           # collaboratore | coach | dirigente
+    first_name: str
+    last_name: str
+    fiscal_code: Optional[str] = None
+    email: Optional[str] = None
+    phone: Optional[str] = None
+
+
+@api_router.post("/admin/offline-workers")
+async def create_offline_worker(body: OfflineWorkerCreate, current_user = Depends(get_current_user)):
+    if current_user["role"] != UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Solo admin")
+    if body.role not in ("collaboratore", "coach", "dirigente"):
+        raise HTTPException(status_code=400, detail="Ruolo non valido")
+    fn, ln = body.first_name.strip().upper(), body.last_name.strip().upper()
+    if not fn or not ln:
+        raise HTTPException(status_code=400, detail="Nome e cognome obbligatori")
+    sid = current_user.get("society_id")
+    cf = (body.fiscal_code or "").upper().strip() or None
+    if cf and await db.users.find_one({"fiscal_code": cf, "society_id": sid, "role": body.role}, {"_id": 1}):
+        raise HTTPException(status_code=400, detail="Esiste già un lavoratore con questo codice fiscale")
+    email = (body.email or "").strip().lower()
+    if email and await db.users.find_one({"email": email}, {"_id": 1}):
+        raise HTTPException(status_code=400, detail="Email già usata da un altro utente")
+    uid = str(uuid.uuid4())
+    from utils import get_current_season_for_society as _get_cs
+    season = await _get_cs(db, sid)
+    user = User(
+        email=email or f"offline-{uid[:8]}@senza-accesso.registrateam",
+        password_hash=hash_password(secrets.token_urlsafe(24)),  # nessuno conosce la password
+        role=body.role, full_name=f"{ln} {fn}", status=UserStatus.APPROVED, society_id=sid,
+        first_name=fn, last_name=ln, phone=(body.phone or "").strip() or None,
+    )
+    d = user.dict()
+    d.update({"id": uid, "offline_account": True, "paper_signer": True,
+              "compensation_accepted": True,
+              "active_seasons": [season] if season else [],
+              "created_by_admin": current_user.get("id")})
+    if cf:
+        d["fiscal_code"] = cf
+    await db.users.insert_one(d)
+    return {"ok": True, "id": uid, "role": body.role}
 
 
 # 🆕 28/12/2026 — Firmatari "su carta" (non usano l'app): promemoria quietanze da stampare

@@ -21,6 +21,7 @@ import { Picker } from '@react-native-picker/picker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import api from '../../../src/services/api';
+import OfflineAnagraficaCard from '../../../src/components/admin/OfflineAnagraficaCard';
 import CompensationSummaryCard from '../../../src/components/compensation/CompensationSummaryCard';
 import AdminConsentView from '../../../src/components/AdminConsentView';
 import AdminRoleChange from '../../../src/components/AdminRoleChange';
@@ -724,6 +725,7 @@ export default function AdminDirigenteDetail() {
         style={styles.content}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       >
+        {dirigente && (<OfflineAnagraficaCard key={dirigente.id + String((dirigente as any).fiscal_code || '')} user={dirigente} onSaved={loadData} />)}
         {/* Status Banner */}
         <View style={[styles.statusBanner, { backgroundColor: getStatusColor(dirigente.status) + '20' }]}>
           <View style={[styles.statusDot, { backgroundColor: getStatusColor(dirigente.status) }]} />
