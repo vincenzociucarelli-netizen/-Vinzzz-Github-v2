@@ -1,0 +1,44 @@
+{
+  "summary": "Tested the paper (pen-signed) collaboratore quietanza flow. BACKEND: 14 of 14 pytest pass, covering auth (non-admin 403, admin without paper_mode 403, invalid mode 403, other society 404), incomplete anagrafica (400 with detail.message), chronology, register validation (missing date/scan, bad date, unreadable scan: 400 and nothing saved), preview (valid PDF, blank date, CF, pregresso/mensile/esterni/totale rows, nothing saved), register with a JPEG (2 pages, signed_on_paper, signed_at = given date, the existing unsigned record is updated with no duplicate, external comp recorded), re-register rejected, register with a 2-page PDF data-URL (3 pages) and visibility in /admin/quietanze/all. FRONTEND (390x844): the Modifica Quietanza modal scrolls and the paper-receipt-box shows for an unsigned CUSTOM collaboratore receipt. All touch targets are at least 44px. Register is aria-disabled until a scan is attached. Print calls the preview API (200) and opens a new tab. The file picker works on web via file chooser. Register with JPEG returned 200 and the DB was verified (2-page PDF, amount 350, yearly_total 2000, external 150). The box is NOT shown for a coach custom receipt. MAIN GAP: STANDARD pending receipts (amount == monthly_compensation, the most common case, e.g. real 'DARK FRANZ Settembre 2025') have no Modifica button, so the paper flow cannot be reached from the UI for them.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/collaboratore/{id}/compensation/receipt (paper_mode)", "issue": "The printed PDF can contradict itself. paper_details.prior always prints other_annual_compensation, even when it is not counted in the yearly total. Reproduced: payment_timing=next_month, contract 2026-10-01, Oct+Nov signed, Dec 2026 preview prints 'Compensi pregressi € 1.200,00' but 'Totale compensi dell'anno € 450,00'. Use prior_for_year (0 when payment year != contract year) or hide the row. Reference: server.py ~33234"},
+      {"endpoint": "POST /api/collaboratore/{id}/compensation/receipt", "issue": "Possibly a pre-existing issue that also affects the online signature. external_year_total_before uses request.year (competence year), but signed receipts are bucketed by _payment_year. For Dec with next_month timing, externals declared in 2026 are added to the 2027 cash-year total (450 = 300 + 150 external of 2026). Reference: server.py:33085"},
+      {"endpoint": "POST ... paper_mode=register", "issue": "paper_signed_date has no plausibility check: future dates and dates before the receipt month are accepted. The registered PDF still prints 'Data: ____/____/____'. The paper signature date only lives in DB signed_at and is not stamped in the generated page (e.g. 'Firmata a penna il 20/12/2026, registrata da <admin>'). It is also not recorded which admin registered it (no registered_by field)."},
+      {"endpoint": "POST ... paper_mode", "issue": "signature_hash in the 5k/15k threshold metadata is computed from the sentinel '__PAPER__', which is meaningless for paper receipts. Set it to None when paper."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Gestione Quietanze - standard pending card (renderStandardCard)", "issue": "No Modifica/edit button on STANDARD receipts (only delete, Segna bonifico, Sollecita firma). The paper-receipt-box is only reachable for CUSTOM receipts (amount != monthly_compensation), so the user's main case (a collaboratore with a normal monthly receipt who cannot sign online) is blocked. Reference: /app/frontend/app/admin/quietanze.tsx:526-560 and 862", "testID": "paper-receipt-box", "priority": "HIGH"},
+      {"component": "Signed custom card label", "issue": "Signed custom receipts always show the hardcoded label 'Firmata dal coach', including collaboratore receipts signed on paper. Show 'Firmata su carta' when signed_on_paper is true (the field is not exposed by /admin/quietanze/all either). Reference: quietanze.tsx:932", "testID": "", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Modifica Quietanza modal", "issues": ["The paper-external-input placeholder '0 = nessun altro compenso' renders bold and dark, so it looks like an entered value. Add placeholderTextColor='#999'.", "The edit modal's close (X) icon has no testID. Edit buttons have no testID (added none; selectors used text)."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_paper_receipt_collaboratore.py", "/app/backend/tests/seed_paper_ui.py", "/app/test_reports/pytest/pytest_paper_receipt.xml"],
+  "action_items": [
+    "HIGH: Add a way to open the paper flow for STANDARD pending collaboratore receipts. Either add a 'Modifica'/'Quietanza su carta' button in renderStandardCard (quietanze.tsx:526) or a dedicated button that opens the modal with the paper box.",
+    "Make the printed declarations consistent: pass prior_for_year (not the raw prior_compensation) to paper_details, or hide the pregresso row when it does not count for the cash year.",
+    "Check whether the externals total should use _payment_year instead of request.year (also affects online receipts).",
+    "Optionally validate paper_signed_date (not in the future, not before the receipt month). Stamp 'Firmata a penna il dd/mm/yyyy' and registered_by in the registered PDF or record.",
+    "Show 'Firmata su carta' instead of 'Firmata dal coach' for signed_on_paper receipts. Add placeholderTextColor to paper-external-input.",
+    "Test cleanup note: synthetic tests leave PDFs in /app/backend/signed_documents/. Delete the files by pdf_path too. 6 orphan zzcol-* files were removed by T1."
+  ],
+  "critical_code_review_comments": [
+    "openPdfBase64 (web) calls window.open after an await, which popup blockers may block. A download fallback exists, but object URLs are never revoked (minor leak).",
+    "The paperDate default uses new Date().toISOString() (UTC), so between 00:00 and 01:00/02:00 Italian time it defaults to the previous day.",
+    "The register endpoint regenerates the receipt PDF at registration time. If the admin changes the amount or externals between print and register, the archived generated page differs from the paper the collaboratore signed (the scan is appended, so the evidence is preserved).",
+    "server.py is 47k lines. sign_collaboratore_compensation_receipt has 5k/15k/standard branches with duplicated metadata dicts."
+  ],
+  "updated_files": ["/app/backend/tests/test_paper_receipt_collaboratore.py (new)", "/app/backend/tests/seed_paper_ui.py (new)"],
+  "success_rate": {"backend": "100% (14/14)", "frontend": "~85% (paper box flow works for custom receipts; unreachable for standard receipts)"},
+  "seed_data_creation": "Synthetic users zzcol-* / zzcoach-uitest plus their collaboratore_compensations, coach_compensations, signed_documents and external_compensations, all deleted by id afterwards. Orphan PDF files zzcol-* in signed_documents/ removed. No real data modified.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Login on web: accept cookies, fill placeholders Email/Password, click the text 'Accedi' (Enter does not submit). Lands on /select-role, then go to /admin/quietanze directly. The Modifica button appears only on 'Quietanze Personalizzate in Attesa' cards (amount != monthly_compensation). Seed amount_gross != monthly to reach the paper box. The file picker can be automated with page.expect_file_chooser on paper-scan-btn. Society payment_timing is next_month (Dec shifts to the next cash year)."
+}

@@ -22523,6 +22523,37 @@ class CompensationReceiptRequest(BaseModel):
     external_compensation_amount: float = 0.0
     # Flag esplicito: "No, non ho ricevuto altri compensi"
     external_compensation_none: bool = False
+    # 🆕 28/12/2026 — Quietanza su CARTA (collaboratore che non usa l'app), solo admin:
+    #   "preview"  = genera il PDF identico all'online con data/firma in bianco (nessun salvataggio)
+    #   "register" = registra la quietanza come firmata a penna (data firma + scansione allegata)
+    paper_mode: Optional[str] = None
+    paper_signed_date: Optional[str] = None   # YYYY-MM-DD
+    paper_scan_base64: Optional[str] = None   # scansione firmata (PDF o immagine)
+
+
+PAPER_SIGNATURE = "__PAPER__"  # sentinella: PDF con data e firma in bianco (firma a penna)
+
+
+def _merge_paper_scan(pdf_bytes: bytes, scan_b64: Optional[str]) -> bytes:
+    """Accoda alla quietanza generata le pagine della scansione firmata (PDF o immagine)."""
+    if not scan_b64:
+        return pdf_bytes
+    from pypdf import PdfReader, PdfWriter
+    raw = base64.b64decode(scan_b64.split(",", 1)[1] if "," in scan_b64[:80] else scan_b64)
+    if not raw.startswith(b"%PDF"):
+        img = Image.open(io.BytesIO(raw))
+        img = img.convert("RGB")
+        img.thumbnail((2000, 2000))
+        buf = io.BytesIO()
+        img.save(buf, format="PDF", resolution=150, quality=75)
+        raw = buf.getvalue()
+    writer = PdfWriter()
+    for src in (pdf_bytes, raw):
+        for page in PdfReader(io.BytesIO(src)).pages:
+            writer.add_page(page)
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
 
 class AdminCreateReceiptRequest(BaseModel):
     month: int
@@ -27941,6 +27972,7 @@ def generate_monthly_receipt_pdf(
     athlete_pro_amount: Optional[float] = None,
     role_label: str = "Collaboratore",  # 🆕 29/06/2026 — label personalizzabile: "Atleta"/"Coach"/"Dirigente"
     inps_breakdown: Optional[dict] = None,  # 🆕 trattenuta INPS (quota lavoratore 1/3) oltre €5.000
+    paper_details: Optional[dict] = None,  # 🆕 28/12/2026 — riepilogo dichiarazioni per quietanza su carta
 ) -> bytes:
     """Generate monthly compensation receipt PDF with proper formatting.
 
@@ -28085,15 +28117,36 @@ def generate_monthly_receipt_pdf(
         c.drawString(2*cm, y, line)
         y -= 0.5*cm
     
+    # 🆕 28/12/2026 — Quietanza su carta: riepilogo dichiarazioni confermate con la firma
+    if paper_details:
+        y -= 0.9*cm
+        c.setFont("Helvetica-Bold", 10)
+        c.drawString(2*cm, y, "Dichiarazioni del collaboratore (confermate con la firma):")
+        c.setFont("Helvetica", 10)
+        for _lbl, _val in (
+            (f"Compensi pregressi al {paper_details.get('prior_date') or '____/____/______'}", paper_details.get("prior")),
+            (f"Compenso per il mese di {month_name} {year}", amount_gross),
+            ("Compenso mensile concordato", paper_details.get("monthly")),
+            ("Compensi da altre associazioni/società sportive (dall'ultima quietanza)", paper_details.get("external")),
+            ("Totale compensi sportivi dell'anno (questa quietanza inclusa)", paper_details.get("yearly_total")),
+        ):
+            y -= 0.55*cm
+            c.drawString(2.3*cm, y, f"• {_lbl}:")
+            c.drawRightString(width - 2*cm, y, f"€ {float(_val or 0):,.2f}".replace(",", "X").replace(".", ",").replace("X", "."))
+
     # Signature section
     y -= 1.5*cm
     c.setFont("Helvetica", 10)
-    c.drawString(2*cm, y, f"Data: {timestamp}")
-    # 🆕 Modalità di pagamento (fissa: Bonifico)
-    c.drawString(width/2 - 1*cm, y, "Modalità di pagamento: Bonifico")
+    _paper_sig = signature_base64 == PAPER_SIGNATURE
+    c.drawString(2*cm, y, "Data: ____ / ____ / ________" if _paper_sig else f"Data: {timestamp}")
+    # 🆕 Modalità di pagamento (fissa: Bonifico) — 🐛 28/12/2026 sotto la data (prima si sovrapponeva a "Firma")
+    c.drawString(2*cm, y - 0.6*cm, "Modalità di pagamento: Bonifico")
     # 🆕 30/06/2026 — Etichetta firma dinamica
     sign_label_low = role_low if role_low not in ("collaboratore",) else "collaboratore"
     c.drawString(width - 8*cm, y, f"Firma {sign_label_low}:")
+    if _paper_sig:
+        c.line(width - 8*cm, y - 2*cm, width - 2*cm, y - 2*cm)
+        signature_base64 = ""
     
     # Add signature image
     if signature_base64 and HAS_PIL:
@@ -28161,7 +28214,7 @@ def generate_monthly_receipt_pdf(
         footer_y = 1.6 * cm
         c.drawString(2 * cm, footer_y, "— Metadati di autentica —")
         footer_y -= 0.32 * cm
-        c.drawString(2 * cm, footer_y, f"Firmato il: {timestamp_full} (Europe/Rome)")
+        c.drawString(2 * cm, footer_y, "Firma autografa su documento cartaceo" if _paper_sig else f"Firmato il: {timestamp_full} (Europe/Rome)")
         if document_id:
             footer_y -= 0.32 * cm
             c.drawString(2 * cm, footer_y, f"ID documento: {document_id}")
@@ -29649,8 +29702,12 @@ def generate_threshold_5k_pdf(
     
     # Signature section
     y -= 2*cm
-    c.drawString(2*cm, y, f"Luogo e data: {society_city}, {timestamp}")
+    _paper_sig = signature_base64 == PAPER_SIGNATURE
+    c.drawString(2*cm, y, f"Luogo e data: {society_city}, ____ / ____ / ________" if _paper_sig else f"Luogo e data: {society_city}, {timestamp}")
     c.drawString(width - 7*cm, y, "Firma:")
+    if _paper_sig:
+        c.line(width - 7*cm, y - 2*cm, width - 2*cm, y - 2*cm)
+        signature_base64 = ""
     
     # Add signature image
     if signature_base64 and HAS_PIL:
@@ -29891,8 +29948,12 @@ def generate_threshold_15k_pdf(
     
     # Signature
     y -= 2*cm
-    c.drawString(2*cm, y, f"Luogo e data: {society_city}, {timestamp}")
+    _paper_sig = signature_base64 == PAPER_SIGNATURE
+    c.drawString(2*cm, y, f"Luogo e data: {society_city}, ____ / ____ / ________" if _paper_sig else f"Luogo e data: {society_city}, {timestamp}")
     c.drawString(width - 7*cm, y, "Firma:")
+    if _paper_sig:
+        c.line(width - 7*cm, y - 2*cm, width - 2*cm, y - 2*cm)
+        signature_base64 = ""
     
     if signature_base64 and HAS_PIL:
         try:
@@ -32903,7 +32964,19 @@ async def sign_collaboratore_compensation_receipt(
     current_user = Depends(get_current_user)
 ):
     """Collaboratore firma la quietanza mensile di compenso sportivo"""
-    if current_user["role"] != UserRole.COLLABORATORE or current_user["id"] != collaboratore_id:
+    if request.paper_mode:
+        # 🆕 28/12/2026 — Quietanza su carta: la gestisce l'ADMIN per conto del collaboratore
+        if request.paper_mode not in ("preview", "register") or current_user["role"] != UserRole.ADMIN:
+            raise HTTPException(status_code=403, detail="Solo l'admin può gestire le quietanze su carta")
+        _c = await db.users.find_one({"id": collaboratore_id}, {"_id": 0, "society_id": 1})
+        if not _c or (current_user.get("society_id") and _c.get("society_id") != current_user.get("society_id")):
+            raise HTTPException(status_code=404, detail="Collaboratore non trovato")
+        if request.paper_mode == "register" and not (request.paper_signed_date and request.paper_scan_base64):
+            raise HTTPException(status_code=400, detail="Indica la data della firma e allega la scansione firmata")
+        if request.paper_mode == "register" and request.paper_signed_date[:10] > datetime.now(_IT_TZ).strftime("%Y-%m-%d"):
+            raise HTTPException(status_code=400, detail="La data della firma non può essere futura")
+        request.signature_base64 = PAPER_SIGNATURE
+    elif current_user["role"] != UserRole.COLLABORATORE or current_user["id"] != collaboratore_id:
         raise HTTPException(status_code=403, detail="Solo il collaboratore può firmare le proprie quietanze")
     
     collaboratore = await db.users.find_one({"id": collaboratore_id, "role": UserRole.COLLABORATORE})
@@ -33059,8 +33132,15 @@ async def sign_collaboratore_compensation_receipt(
     deductions = inps_breakdown["inps_worker"]
     
     now = datetime.utcnow()
+    if request.paper_mode == "register":
+        try:
+            _pd = datetime.strptime(request.paper_signed_date[:10], "%Y-%m-%d")
+            now = _pd.replace(hour=11, minute=0)  # mezzogiorno ora italiana circa
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Data firma non valida (AAAA-MM-GG)")
     month_name = MONTH_NAMES[request.month]
-    receipt_id = str(uuid.uuid4())
+    # anteprima su carta: nessun ID/QR (il documento non viene registrato)
+    receipt_id = None if request.paper_mode == "preview" else str(uuid.uuid4())
     
     # Generate PDF based on threshold status
     try:
@@ -33152,6 +33232,13 @@ async def sign_collaboratore_compensation_receipt(
                 signer_id=collaboratore_id,
                 role_label="Collaboratore",
                 inps_breakdown=inps_breakdown,
+                paper_details={
+                    "prior": prior_for_year,
+                    "prior_date": (str(contract_start)[:10].split("-")[::-1] and "/".join(str(contract_start)[:10].split("-")[::-1])) if contract_start else None,
+                    "monthly": collaboratore.get("monthly_compensation", 0),
+                    "external": pending_external_amount,
+                    "yearly_total": new_total,
+                } if request.paper_mode else None,
             )
             pdf_filename_prefix = "quietanza_collaboratore"
             doc_type = "collaboratore_compensation_receipt"
@@ -33159,6 +33246,24 @@ async def sign_collaboratore_compensation_receipt(
     except Exception as e:
         logging.error(f"Error generating collaboratore receipt PDF: {e}")
         raise HTTPException(status_code=500, detail=f"Errore generazione PDF: {str(e)}")
+
+    # 🆕 28/12/2026 — Quietanza su carta: anteprima da stampare (nessun salvataggio)
+    if request.paper_mode == "preview":
+        return {
+            "success": True, "preview": True, "document_type": doc_type,
+            "amount_gross": request.amount_gross, "amount_net": amount_net, "deductions": deductions,
+            "yearly_total": new_total, "exceeded_5000": first_time_exceeded_5000,
+            "exceeded_15000": first_time_exceeded_15000,
+            "pdf_base64": base64.b64encode(pdf_bytes).decode(),
+            "pdf_filename": f"{pdf_filename_prefix}_da_firmare_{request.year}_{request.month:02d}.pdf",
+        }
+    if request.paper_mode == "register":
+        try:
+            pdf_bytes = _merge_paper_scan(pdf_bytes, request.paper_scan_base64)
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=f"Scansione non leggibile: {str(e)[:120]}")
+    _paper = request.paper_mode == "register"
+    _sig_to_store = "" if _paper else request.signature_base64
     
     # Save PDF
     pdf_filename = f"{pdf_filename_prefix}_{collaboratore_id}_{request.year}_{request.month:02d}_{receipt_id}.pdf"
@@ -33189,7 +33294,9 @@ async def sign_collaboratore_compensation_receipt(
         "pdf_path": pdf_path,
         "pdf_filename": pdf_filename,
         "pdf_base64": base64.b64encode(pdf_bytes).decode(),
-        "signed_at": now
+        "signed_at": now,
+        "signed_on_paper": _paper,
+        **({"paper_registered_by": current_user.get("id"), "paper_registered_at": datetime.utcnow()} if _paper else {}),
     }
     await db.signed_documents.insert_one(document_record)
     
@@ -33207,7 +33314,8 @@ async def sign_collaboratore_compensation_receipt(
                 "received": True,
                 "received_date": now,
                 "receipt_signed": True,
-                "receipt_signature_base64": request.signature_base64,
+                "receipt_signature_base64": _sig_to_store,
+                "signed_on_paper": _paper,
                 "receipt_document_id": receipt_id,
                 "receipt_signed_date": now,
                 "exceeded_5000": first_time_exceeded_5000,
@@ -33227,7 +33335,7 @@ async def sign_collaboratore_compensation_receipt(
             received=True,
             received_date=now,
             receipt_signed=True,
-            receipt_signature_base64=request.signature_base64,
+            receipt_signature_base64=_sig_to_store,
             receipt_document_id=receipt_id,
             receipt_signed_date=now,
             exceeded_5000=first_time_exceeded_5000,
@@ -33235,7 +33343,9 @@ async def sign_collaboratore_compensation_receipt(
             exceeded_15000=first_time_exceeded_15000,
             exceeded_15000_date=now if first_time_exceeded_15000 else None
         )
-        await db.collaboratore_compensations.insert_one(new_record.dict())
+        _nr = new_record.dict()
+        _nr["signed_on_paper"] = _paper
+        await db.collaboratore_compensations.insert_one(_nr)
     
     # ✅ Quietanza salvata: ORA registra la dichiarazione esterna (evita orfani)
     try:

@@ -5,6 +5,8 @@ import { Ionicons } from '@expo/vector-icons';
 import api from '../../src/services/api';
 import QuietanzeArchive from '../../src/components/admin/QuietanzeArchive';
 import DeclarationsArchive from '../../src/components/admin/DeclarationsArchive';
+import * as DocumentPicker from 'expo-document-picker';
+import { openPdfBase64, readPickedFileBase64 } from '../../src/utils/pdfBase64';
 
 const MONTH_NAMES = ['', 'Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
 
@@ -169,7 +171,67 @@ export default function QuietanzePage() {
   const handleEdit = (receipt: any) => {
     setSelectedReceipt(receipt);
     setEditAmount(String(receipt.amount_gross || ''));
+    setPaperExternal('');
+    setPaperScan(null);
+    setPaperDate(new Date().toISOString().slice(0, 10));
     setEditModalVisible(true);
+  };
+
+  // 🆕 28/12/2026 — Quietanza su carta (collaboratore senza app)
+  const [paperExternal, setPaperExternal] = useState('');
+  const [paperDate, setPaperDate] = useState('');
+  const [paperScan, setPaperScan] = useState<{ name: string; b64: string } | null>(null);
+  const [paperBusy, setPaperBusy] = useState(false);
+  const paperBody = () => {
+    const ext = parseFloat((paperExternal || '0').replace(',', '.')) || 0;
+    return {
+      month: selectedReceipt.month,
+      year: selectedReceipt.year,
+      amount_gross: parseFloat(String(editAmount || selectedReceipt.amount_gross).replace(',', '.')) || 0,
+      signature_base64: '',
+      external_compensation_amount: ext,
+      external_compensation_none: ext <= 0,
+    };
+  };
+  const handlePaperPreview = async () => {
+    setPaperBusy(true);
+    try {
+      const r = await api.post(`/collaboratore/${selectedReceipt.user_id}/compensation/receipt`, { ...paperBody(), paper_mode: 'preview' });
+      await openPdfBase64(r.data.pdf_base64, r.data.pdf_filename || 'quietanza_da_firmare.pdf');
+    } catch (e: any) {
+      Alert.alert('Errore', e?.response?.data?.detail?.message || e?.response?.data?.detail || 'Impossibile generare il documento');
+    } finally {
+      setPaperBusy(false);
+    }
+  };
+  const handlePickPaperScan = async () => {
+    try {
+      const res = await DocumentPicker.getDocumentAsync({ type: ['application/pdf', 'image/*'], copyToCacheDirectory: true });
+      if (res.canceled || !res.assets?.[0]) return;
+      const a: any = res.assets[0];
+      const b64 = await readPickedFileBase64(a);
+      if (b64.length > 14_000_000) { Alert.alert('File troppo grande', 'Usa una scansione sotto i 10 MB.'); return; }
+      setPaperScan({ name: a.name || 'scansione', b64 });
+    } catch {
+      Alert.alert('Errore', 'Impossibile leggere il file');
+    }
+  };
+  const handlePaperRegister = async () => {
+    if (!paperScan || !paperDate) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(paperDate)) { Alert.alert('Data non valida', 'Usa il formato AAAA-MM-GG'); return; }
+    setPaperBusy(true);
+    try {
+      await api.post(`/collaboratore/${selectedReceipt.user_id}/compensation/receipt`, {
+        ...paperBody(), paper_mode: 'register', paper_signed_date: paperDate, paper_scan_base64: paperScan.b64,
+      });
+      Alert.alert('Registrata', 'Quietanza registrata come firmata su carta e salvata in archivio');
+      setEditModalVisible(false);
+      loadReceipts();
+    } catch (e: any) {
+      Alert.alert('Errore', e?.response?.data?.detail?.message || e?.response?.data?.detail || 'Registrazione non riuscita');
+    } finally {
+      setPaperBusy(false);
+    }
   };
   
   const handleSaveEdit = async () => {
@@ -486,6 +548,16 @@ export default function QuietanzePage() {
           </View>
         </View>
         <Text style={[styles.amountValue, { color: signed ? '#2E7D32' : '#333' }]}>{formatCurrency(receipt.amount_gross)}</Text>
+        {!signed && receipt.user_role === 'collaboratore' && (
+          <TouchableOpacity
+            style={[styles.iconDeleteBtn, { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }]}
+            onPress={() => handleEdit(receipt)}
+            testID="standard-receipt-paper"
+            accessibilityLabel="Quietanza su carta"
+          >
+            <Ionicons name="print-outline" size={18} color="#1E3A8A" />
+          </TouchableOpacity>
+        )}
         <TouchableOpacity style={styles.iconDeleteBtn} onPress={() => handleDelete(receipt)} data-testid="standard-receipt-delete">
           <Ionicons name="trash-outline" size={18} color="#D32F2F" />
         </TouchableOpacity>
@@ -867,7 +939,7 @@ export default function QuietanzePage() {
                       )}
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8, justifyContent: 'center' }}>
                         <Ionicons name="checkmark-circle" size={14} color="#4CAF50" />
-                        <Text style={{ fontSize: 12, color: '#4CAF50', fontWeight: '600' }}>Firmata dal coach</Text>
+                        <Text style={{ fontSize: 12, color: '#4CAF50', fontWeight: '600' }}>{receipt.signed_on_paper ? 'Firmata su carta' : `Firmata dal ${(getRoleLabel(receipt.user_role) || 'firmatario').toLowerCase()}`}</Text>
                       </View>
                       {renderAdvanceSplit(receipt)}
                       {renderReceiptActions(receipt)}
@@ -1038,7 +1110,7 @@ export default function QuietanzePage() {
             </View>
             
             {selectedReceipt && (
-              <>
+              <ScrollView style={{ maxHeight: 560 }} keyboardShouldPersistTaps="handled">
                 <View style={styles.editModalInfo}>
                   <Text style={styles.editModalLabel}>Utente</Text>
                   <Text style={styles.editModalValue}>{selectedReceipt.user_name}</Text>
@@ -1080,7 +1152,48 @@ export default function QuietanzePage() {
                     )}
                   </TouchableOpacity>
                 </View>
-              </>
+
+                {/* 🆕 28/12/2026 — Quietanza su CARTA per collaboratori che non usano l'app */}
+                {selectedReceipt.user_role === 'collaboratore' && !selectedReceipt.receipt_signed && (
+                  <View style={styles.paperBox} testID="paper-receipt-box">
+                    <Text style={styles.paperTitle}>🖊️ Quietanza su carta</Text>
+                    <Text style={styles.paperHint}>
+                      Per chi non può firmare online. Il documento è identico a quello online (pregresso, compenso del mese, soglie, netto), con data e firma da compilare a penna.
+                    </Text>
+                    <Text style={styles.editModalLabel}>{"Compensi da altre associazioni dall'ultima quietanza (€)"}</Text>
+                    <TextInput
+                      style={styles.editInput}
+                      value={paperExternal}
+                      onChangeText={setPaperExternal}
+                      keyboardType="numeric"
+                      placeholder="Es. 0"
+                      testID="paper-external-input"
+                    />
+                    <TouchableOpacity style={[styles.paperBtn, { backgroundColor: '#1E3A8A' }]} onPress={handlePaperPreview} disabled={paperBusy} testID="paper-print-btn">
+                      {paperBusy ? <ActivityIndicator size="small" color="#fff" /> : <Text style={styles.paperBtnText}>🖨️ 1. Stampa da far firmare</Text>}
+                    </TouchableOpacity>
+                    <Text style={[styles.editModalLabel, { marginTop: 12 }]}>Data della firma (AAAA-MM-GG)</Text>
+                    <TextInput
+                      style={styles.editInput}
+                      value={paperDate}
+                      onChangeText={setPaperDate}
+                      placeholder="2026-12-28"
+                      testID="paper-date-input"
+                    />
+                    <TouchableOpacity style={[styles.paperBtn, { backgroundColor: '#607D8B' }]} onPress={handlePickPaperScan} testID="paper-scan-btn">
+                      <Text style={styles.paperBtnText}>{paperScan ? `📎 ${paperScan.name}` : '📎 2. Allega la scansione firmata (PDF o foto)'}</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.paperBtn, { backgroundColor: '#2E7D32', opacity: paperScan && paperDate && !paperBusy ? 1 : 0.5 }]}
+                      onPress={handlePaperRegister}
+                      disabled={!paperScan || !paperDate || paperBusy}
+                      testID="paper-register-btn"
+                    >
+                      <Text style={styles.paperBtnText}>✅ 3. Registra come firmata</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+              </ScrollView>
             )}
           </View>
         </View>
@@ -1561,6 +1674,18 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 400,
   },
+  paperBox: {
+    marginTop: 18,
+    padding: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#C5CAE9',
+    backgroundColor: '#F5F7FF',
+  },
+  paperTitle: { fontSize: 15, fontWeight: '700', color: '#1E3A8A', marginBottom: 4 },
+  paperHint: { fontSize: 12, color: '#555', marginBottom: 10, lineHeight: 17 },
+  paperBtn: { minHeight: 44, borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, marginTop: 8 },
+  paperBtnText: { color: '#fff', fontWeight: '700', fontSize: 14, textAlign: 'center' },
   editModalHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
