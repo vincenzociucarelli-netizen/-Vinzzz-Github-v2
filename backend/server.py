@@ -8263,6 +8263,38 @@ async def get_coach_match_conflicts(current_user = Depends(get_current_user)):
     return await _compute_match_conflicts(current_user)
 
 
+# 🆕 28/12/2026 — Firmatari "su carta" (non usano l'app): promemoria quietanze da stampare
+@api_router.get("/admin/paper-signers")
+async def list_paper_signers(current_user = Depends(get_current_user)):
+    if current_user["role"] != UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Solo admin")
+    q = {"paper_signer": True}
+    if current_user.get("society_id"):
+        q["society_id"] = current_user["society_id"]
+    ids = [u["id"] async for u in db.users.find(q, {"_id": 0, "id": 1})]
+    ids += [a["id"] async for a in db.athletes.find(q, {"_id": 0, "id": 1})]
+    return {"ids": ids}
+
+
+class PaperSignerToggle(BaseModel):
+    on: bool
+
+
+@api_router.patch("/admin/paper-signers/{person_id}")
+async def toggle_paper_signer(person_id: str, body: PaperSignerToggle, current_user = Depends(get_current_user)):
+    if current_user["role"] != UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Solo admin")
+    q = {"id": person_id}
+    if current_user.get("society_id"):
+        q["society_id"] = current_user["society_id"]
+    res = await db.users.update_one(q, {"$set": {"paper_signer": body.on}})
+    if res.matched_count == 0:
+        res = await db.athletes.update_one(q, {"$set": {"paper_signer": body.on}})
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Persona non trovata")
+    return {"ok": True, "paper_signer": body.on}
+
+
 def _build_coach_conflicts_pdf(coach_name: str, items: list, society_name: str) -> bytes:
     """PDF (reportlab) con le sole gare concomitanti di un coach."""
     from io import BytesIO
@@ -13136,7 +13168,12 @@ async def sign_athlete_compensation_receipt_with_signature(
     except Exception:
         pass
     # Allow both athlete (signing their own) and admin
-    if current_user["role"] == "athlete":
+    _pmode = data.get("paper_mode")
+    if _pmode:
+        _sd = await db.athletes.find_one({"id": athlete_id}, {"_id": 0, "society_id": 1}) or {}
+        await _paper_guard(current_user, _pmode, data.get("paper_signed_date"), data.get("paper_scan_base64"), _sd.get("society_id"))
+        data["signature_base64"] = PAPER_SIGNATURE
+    elif current_user["role"] == "athlete":
         if current_user.get("athlete_id") != athlete_id and current_user["id"] != athlete_id:
             raise HTTPException(status_code=403, detail="Puoi firmare solo le tue quietanze")
     elif current_user["role"] != UserRole.ADMIN:
@@ -13317,7 +13354,7 @@ async def sign_athlete_compensation_receipt_with_signature(
     )
     amount_net_combined = inps_breakdown["amount_net"]
     
-    now = datetime.utcnow()
+    now = _paper_now(_pmode, data.get("paper_signed_date")) or datetime.utcnow()
     month_names = ["", "Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno",
                    "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"]
     month_name = month_names[month]
@@ -13325,7 +13362,7 @@ async def sign_athlete_compensation_receipt_with_signature(
     # Generate PDF
     try:
         # Pre-generate the document id so we can embed it as QR code in the PDF
-        receipt_id = str(uuid.uuid4())
+        receipt_id = None if _pmode == "preview" else str(uuid.uuid4())
         # 🆕 29/06/2026 — Costruisci nome atleta robusto (full_name oppure ricomposto)
         athlete_display_name = (
             athlete.get('full_name')
@@ -13397,12 +13434,18 @@ async def sign_athlete_compensation_receipt_with_signature(
                 # 🆕 29/06/2026 — Label "Atleta:" invece di "Collaboratore:"
                 role_label="Atleta",
                 inps_breakdown=inps_breakdown,
+                paper_details=_paper_details(prior_for_year, contract_start, athlete.get("monthly_compensation", 0), pending_external_amount, new_total) if _pmode else None,
             )
             pdf_filename_prefix = "quietanza_atleta"
             doc_type = "compensation_receipt"
     except Exception as e:
         logging.error(f"Error generating athlete PDF: {e}")
         raise HTTPException(status_code=500, detail=f"Errore nella generazione del PDF: {str(e)}")
+    _paper_resp, pdf_bytes = _paper_after_pdf(_pmode, pdf_bytes, data.get("paper_scan_base64"), doc_type, pdf_filename_prefix, year, month, amount_gross, new_total)
+    if _paper_resp:
+        return _paper_resp
+    if _pmode:
+        signature_base64 = ""
     
     # Save PDF
     pdf_filename = f"{pdf_filename_prefix}_{athlete_id}_{year}_{month:02d}_{receipt_id}.pdf"
@@ -13455,6 +13498,8 @@ async def sign_athlete_compensation_receipt_with_signature(
         "linked_coach_user_id": linked_coach_user.get("id") if (linked_coach_user and coach_contract_active_this_month) else None,
     }
     await db.signed_documents.insert_one(document_record)
+    if _pmode == "register":
+        await db.signed_documents.update_one({"id": receipt_id}, {"$set": {"signed_on_paper": True, "paper_registered_by": current_user.get("id"), "paper_registered_at": datetime.utcnow()}})
     
     # Check if receipt already exists and is signed
     # Search by both number and string (legacy format) for the month
@@ -22555,6 +22600,49 @@ def _merge_paper_scan(pdf_bytes: bytes, scan_b64: Optional[str]) -> bytes:
     writer.write(out)
     return out.getvalue()
 
+
+# 🆕 28/12/2026 — Helper comuni "quietanza su carta" (coach / dirigente / atleta PRO)
+async def _paper_guard(current_user: dict, mode: Optional[str], signed_date: Optional[str],
+                       scan_b64: Optional[str], signer_society_id: Optional[str]) -> None:
+    if mode not in ("preview", "register") or current_user["role"] != UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Solo l'admin può gestire le quietanze su carta")
+    if current_user.get("society_id") and signer_society_id != current_user.get("society_id"):
+        raise HTTPException(status_code=404, detail="Firmatario non trovato")
+    if mode == "register":
+        if not (signed_date and scan_b64):
+            raise HTTPException(status_code=400, detail="Indica la data della firma e allega la scansione firmata")
+        if signed_date[:10] > datetime.now(_IT_TZ).strftime("%Y-%m-%d"):
+            raise HTTPException(status_code=400, detail="La data della firma non può essere futura")
+
+
+def _paper_now(mode: Optional[str], signed_date: Optional[str]) -> Optional[datetime]:
+    if mode != "register":
+        return None
+    try:
+        return datetime.strptime(signed_date[:10], "%Y-%m-%d").replace(hour=11, minute=0)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail="Data firma non valida (AAAA-MM-GG)")
+
+
+def _paper_details(prior, contract_start, monthly, external, yearly_total) -> dict:
+    cs = str(contract_start)[:10] if contract_start else ""
+    return {"prior": prior, "prior_date": "/".join(cs.split("-")[::-1]) if cs else None,
+            "monthly": monthly, "external": external, "yearly_total": yearly_total}
+
+
+def _paper_after_pdf(mode, pdf_bytes, scan_b64, doc_type, prefix, year, month, amount_gross, yearly_total):
+    """preview → (risposta, pdf); register → (None, pdf+scansione); altrimenti (None, pdf)."""
+    if mode == "preview":
+        return ({"success": True, "preview": True, "document_type": doc_type, "amount_gross": amount_gross,
+                 "yearly_total": yearly_total, "pdf_base64": base64.b64encode(pdf_bytes).decode(),
+                 "pdf_filename": f"{prefix}_da_firmare_{year}_{int(month):02d}.pdf"}, pdf_bytes)
+    if mode == "register":
+        try:
+            return (None, _merge_paper_scan(pdf_bytes, scan_b64))
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=f"Scansione non leggibile: {str(e)[:120]}")
+    return (None, pdf_bytes)
+
 class AdminCreateReceiptRequest(BaseModel):
     month: int
     year: int
@@ -23288,6 +23376,17 @@ async def admin_get_all_custom_receipts(
             "updated_by_name": updated_by_name,
             "updated_at": r.get("updated_at"),
         })
+
+    # 🆕 28/12/2026 — segna le quietanze firmate SU CARTA (per l'etichetta in lista)
+    _pq = {"signed_on_paper": True}
+    if society_id_filter := current_user.get("society_id"):
+        _pq["society_id"] = society_id_filter
+    _paper_keys = set()
+    async for d in db.signed_documents.find(_pq, {"_id": 0, "coach_id": 1, "dirigente_id": 1, "collaboratore_id": 1, "athlete_id": 1, "signer_id": 1, "month": 1, "year": 1}):
+        _sg = d.get("coach_id") or d.get("dirigente_id") or d.get("collaboratore_id") or d.get("athlete_id") or d.get("signer_id")
+        _paper_keys.add((_sg, str(d.get("month")), str(d.get("year"))))
+    for r in all_receipts:
+        r["signed_on_paper"] = bool(r.get("receipt_signed")) and (r.get("user_id"), str(r.get("month")), str(r.get("year"))) in _paper_keys
 
     # Sort by year desc, month desc
     all_receipts.sort(key=lambda x: (x["year"], x["month"]), reverse=True)
@@ -26298,7 +26397,11 @@ async def sign_compensation_receipt(
         )
     except Exception:
         pass
-    if current_user["role"] != UserRole.COACH or current_user["id"] != coach_id:
+    if request.paper_mode:
+        _sd = await db.users.find_one({"id": coach_id}, {"_id": 0, "society_id": 1}) or {}
+        await _paper_guard(current_user, request.paper_mode, request.paper_signed_date, request.paper_scan_base64, _sd.get("society_id"))
+        request.signature_base64 = PAPER_SIGNATURE
+    elif current_user["role"] != UserRole.COACH or current_user["id"] != coach_id:
         raise HTTPException(status_code=403, detail="Solo il coach può firmare le proprie quietanze")
     
     # Get coach data
@@ -26429,7 +26532,7 @@ async def sign_compensation_receipt(
         "month": request.month
     })
     
-    now = datetime.utcnow()
+    now = _paper_now(request.paper_mode, request.paper_signed_date) or datetime.utcnow()
     month_names = ["", "Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno",
                    "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"]
     month_name = month_names[request.month]
@@ -26493,7 +26596,7 @@ Il collaboratore è consapevole degli obblighi fiscali e contributivi derivanti 
 
     try:
         # Pre-generate the document id so we can embed it as QR code in the PDF
-        receipt_id = str(uuid.uuid4())
+        receipt_id = None if request.paper_mode == "preview" else str(uuid.uuid4())
         # Generate the appropriate PDF based on threshold status
         if first_time_exceeded_15000:
             # Generate €15K threshold communication with metadata
@@ -26567,6 +26670,7 @@ Il collaboratore è consapevole degli obblighi fiscali e contributivi derivanti 
                 coach_amount=coach_amount_for_pdf,
                 athlete_pro_amount=athlete_pro_amount_for_pdf,
                 inps_breakdown=inps_breakdown,
+                paper_details=_paper_details(prior_for_year, contract_start, coach.get("monthly_compensation", 0), pending_external_amount, new_total) if request.paper_mode else None,
             )
             pdf_filename_prefix = "quietanza"
             doc_type = "compensation_receipt"
@@ -26574,6 +26678,11 @@ Il collaboratore è consapevole degli obblighi fiscali e contributivi derivanti 
     except Exception as e:
         logging.error(f"Error generating PDF: {e}")
         raise HTTPException(status_code=500, detail=f"Errore nella generazione del PDF: {str(e)}")
+    _paper_resp, pdf_bytes = _paper_after_pdf(request.paper_mode, pdf_bytes, request.paper_scan_base64, doc_type, pdf_filename_prefix, request.year, request.month, request.amount_gross, new_total)
+    if _paper_resp:
+        return _paper_resp
+    if request.paper_mode:
+        request.signature_base64 = ""
     
     # Save PDF
     pdf_filename = f"{pdf_filename_prefix}_{coach_id}_{request.year}_{request.month:02d}_{receipt_id}.pdf"
@@ -26631,6 +26740,8 @@ Il collaboratore è consapevole degli obblighi fiscali e contributivi derivanti 
         } if (first_time_exceeded_5000 or first_time_exceeded_15000) else None
     }
     await db.signed_documents.insert_one(document_record)
+    if request.paper_mode == "register":
+        await db.signed_documents.update_one({"id": receipt_id}, {"$set": {"signed_on_paper": True, "paper_registered_by": current_user.get("id"), "paper_registered_at": datetime.utcnow()}})
     
     # Update or create compensation record
     if existing:
@@ -32160,9 +32271,13 @@ async def sign_dirigente_compensation_receipt(
 ):
     """Dirigente firma la quietanza mensile di compenso sportivo dilettantistico"""
     # Allow both VIEWER (dirigente) and ADMIN to sign their own receipts
-    if current_user["id"] != dirigente_id:
+    if request.paper_mode:
+        _sd = await db.users.find_one({"id": dirigente_id}, {"_id": 0, "society_id": 1}) or {}
+        await _paper_guard(current_user, request.paper_mode, request.paper_signed_date, request.paper_scan_base64, _sd.get("society_id"))
+        request.signature_base64 = PAPER_SIGNATURE
+    elif current_user["id"] != dirigente_id:
         raise HTTPException(status_code=403, detail="Solo il dirigente può firmare le proprie quietanze")
-    if current_user["role"] not in [UserRole.VIEWER, UserRole.ADMIN, UserRole.DIRIGENTE]:
+    elif current_user["role"] not in [UserRole.VIEWER, UserRole.ADMIN, UserRole.DIRIGENTE]:
         raise HTTPException(status_code=403, detail="Accesso negato")
     
     # Get dirigente data
@@ -32286,7 +32401,7 @@ async def sign_dirigente_compensation_receipt(
         "month": request.month
     })
     
-    now = datetime.utcnow()
+    now = _paper_now(request.paper_mode, request.paper_signed_date) or datetime.utcnow()
     month_names = ["", "Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno",
                    "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"]
     month_name = month_names[request.month]
@@ -32312,7 +32427,7 @@ async def sign_dirigente_compensation_receipt(
         
         # Generate the appropriate PDF based on threshold status
         # Pre-generate the document id so we can embed it as QR code in the PDF
-        receipt_id = str(uuid.uuid4())
+        receipt_id = None if request.paper_mode == "preview" else str(uuid.uuid4())
         if first_time_exceeded_15000:
             pdf_bytes = generate_threshold_15k_pdf(
                 society_name=society_name,
@@ -32361,6 +32476,7 @@ async def sign_dirigente_compensation_receipt(
                 signer_id=dirigente_id,
                 role_label="Dirigente",
                 inps_breakdown=inps_breakdown,
+                paper_details=_paper_details(prior_for_year, contract_start, dirigente.get("monthly_compensation", 0), pending_external_amount, new_total) if request.paper_mode else None,
             )
             pdf_filename_prefix = "quietanza_dirigente"
             doc_type = "compensation_receipt"
@@ -32368,6 +32484,11 @@ async def sign_dirigente_compensation_receipt(
     except Exception as e:
         logging.error(f"Error generating PDF for dirigente: {e}")
         raise HTTPException(status_code=500, detail=f"Errore nella generazione del PDF: {str(e)}")
+    _paper_resp, pdf_bytes = _paper_after_pdf(request.paper_mode, pdf_bytes, request.paper_scan_base64, doc_type, pdf_filename_prefix, request.year, request.month, request.amount_gross, new_total)
+    if _paper_resp:
+        return _paper_resp
+    if request.paper_mode:
+        request.signature_base64 = ""
     
     # Save PDF
     pdf_filename = f"{pdf_filename_prefix}_{dirigente_id}_{request.year}_{request.month:02d}_{receipt_id}.pdf"
@@ -32420,6 +32541,8 @@ async def sign_dirigente_compensation_receipt(
         } if (first_time_exceeded_5000 or first_time_exceeded_15000) else None
     }
     await db.signed_documents.insert_one(document_record)
+    if request.paper_mode == "register":
+        await db.signed_documents.update_one({"id": receipt_id}, {"$set": {"signed_on_paper": True, "paper_registered_by": current_user.get("id"), "paper_registered_at": datetime.utcnow()}})
     
     # Update or create compensation record
     if existing:

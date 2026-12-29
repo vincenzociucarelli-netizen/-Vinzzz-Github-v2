@@ -24,6 +24,13 @@ const getRoleLabel = (role: string) => {
   }
 };
 
+// 🆕 28/12/2026 — Quietanza su carta: ruoli e endpoint di firma (admin per conto del firmatario)
+const PAPER_ROLES = ['collaboratore', 'coach', 'dirigente', 'athlete'];
+const paperEndpoint = (r: any) => (r.user_role === 'athlete'
+  ? `/athletes/${r.user_id}/compensation/receipt-sign`
+  : `/${r.user_role}/${r.user_id}/compensation/receipt`);
+const ROLE_PLAIN: Record<string, string> = { coach: 'coach', dirigente: 'dirigente', collaboratore: 'collaboratore', athlete: 'atleta' };
+
 const getRoleColor = (role: string) => {
   switch (role) {
     case 'coach': return '#2196F3';
@@ -115,6 +122,7 @@ export default function QuietanzePage() {
   }, [activeTab]);
 
   const loadReceipts = async () => {
+    api.get('/admin/paper-signers').then(r => setPaperSigners(new Set<string>(r.data?.ids || []))).catch(() => {});
     try {
       setLoading(true);
       const response = await api.get('/admin/quietanze/all');
@@ -168,16 +176,28 @@ export default function QuietanzePage() {
     }
   };
 
-  const handleEdit = (receipt: any) => {
+  const handleEdit = (receipt: any, paperOnly: boolean = false) => {
     setSelectedReceipt(receipt);
     setEditAmount(String(receipt.amount_gross || ''));
     setPaperExternal('');
     setPaperScan(null);
-    setPaperDate(new Date().toISOString().slice(0, 10));
+    setPaperOnlyMode(paperOnly);
+    const _d = new Date();
+    setPaperDate(`${_d.getFullYear()}-${String(_d.getMonth() + 1).padStart(2, '0')}-${String(_d.getDate()).padStart(2, '0')}`);
     setEditModalVisible(true);
   };
+  const [paperOnlyMode, setPaperOnlyMode] = useState(false);
 
   // 🆕 28/12/2026 — Quietanza su carta (collaboratore senza app)
+  const [paperSigners, setPaperSigners] = useState<Set<string>>(new Set());
+  const setPaperSigner = async (personId: string, on: boolean) => {
+    try {
+      await api.patch(`/admin/paper-signers/${personId}`, { on });
+      setPaperSigners(prev => { const n = new Set(prev); if (on) n.add(personId); else n.delete(personId); return n; });
+    } catch (e: any) {
+      Alert.alert('Errore', e?.response?.data?.detail || 'Operazione non riuscita');
+    }
+  };
   const [paperExternal, setPaperExternal] = useState('');
   const [paperDate, setPaperDate] = useState('');
   const [paperScan, setPaperScan] = useState<{ name: string; b64: string } | null>(null);
@@ -196,7 +216,7 @@ export default function QuietanzePage() {
   const handlePaperPreview = async () => {
     setPaperBusy(true);
     try {
-      const r = await api.post(`/collaboratore/${selectedReceipt.user_id}/compensation/receipt`, { ...paperBody(), paper_mode: 'preview' });
+      const r = await api.post(paperEndpoint(selectedReceipt), { ...paperBody(), paper_mode: 'preview' });
       await openPdfBase64(r.data.pdf_base64, r.data.pdf_filename || 'quietanza_da_firmare.pdf');
     } catch (e: any) {
       Alert.alert('Errore', e?.response?.data?.detail?.message || e?.response?.data?.detail || 'Impossibile generare il documento');
@@ -221,10 +241,11 @@ export default function QuietanzePage() {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(paperDate)) { Alert.alert('Data non valida', 'Usa il formato AAAA-MM-GG'); return; }
     setPaperBusy(true);
     try {
-      await api.post(`/collaboratore/${selectedReceipt.user_id}/compensation/receipt`, {
+      await api.post(paperEndpoint(selectedReceipt), {
         ...paperBody(), paper_mode: 'register', paper_signed_date: paperDate, paper_scan_base64: paperScan.b64,
       });
       Alert.alert('Registrata', 'Quietanza registrata come firmata su carta e salvata in archivio');
+      if (!paperSigners.has(selectedReceipt.user_id)) setPaperSigner(selectedReceipt.user_id, true);
       setEditModalVisible(false);
       loadReceipts();
     } catch (e: any) {
@@ -434,9 +455,13 @@ export default function QuietanzePage() {
   // 🆕 Quietanze standard (importo = compenso mensile): prima non venivano mostrate
   // nel riepilogo (es. collaboratore con Set 2026 firmata), ora elencate in sezioni dedicate.
   const standardReceipts = filteredReceipts.filter(r => !r.is_custom);
-  const pendingStandard = standardReceipts.filter(r => !r.receipt_signed);
+  const pendingStandard = standardReceipts.filter(r => !r.receipt_signed)
+    .sort((a: any, b: any) => (a.year - b.year) || (a.month - b.month)); // dalla più vecchia (ordine di firma)
   const signedStandard = standardReceipts.filter(r => r.receipt_signed);
   const signedTotal = filteredReceipts.filter(r => r.receipt_signed).length;
+  // 🆕 28/12/2026 — Promemoria: quietanze in attesa dei firmatari "su carta"
+  const paperPending = receipts.filter((r: any) => !r.receipt_signed && paperSigners.has(r.user_id))
+    .sort((a: any, b: any) => (a.year - b.year) || (a.month - b.month));
   const pendingTotal = filteredReceipts.length - signedTotal;
   // 🆕 #3 Riepilogo pagamenti: netto da erogare
   const _netOf = (r: any) => (typeof r.amount_net === 'number' ? r.amount_net : (r.amount_gross || 0));
@@ -527,7 +552,7 @@ export default function QuietanzePage() {
     <View
       key={`std-${signed ? 's' : 'p'}-${index}`}
       style={[styles.receiptCard, styles.standardCard, signed ? styles.receiptSigned : styles.receiptPending]}
-      data-testid={`standard-receipt-${receipt.user_role}-${receipt.year}-${receipt.month}`}
+      testID={`standard-receipt-${receipt.user_role}-${receipt.year}-${receipt.month}`}
     >
       <View style={styles.receiptHeader}>
         <View style={[styles.roleBadge, { backgroundColor: getRoleColor(receipt.user_role) + '20' }]}>
@@ -548,17 +573,17 @@ export default function QuietanzePage() {
           </View>
         </View>
         <Text style={[styles.amountValue, { color: signed ? '#2E7D32' : '#333' }]}>{formatCurrency(receipt.amount_gross)}</Text>
-        {!signed && receipt.user_role === 'collaboratore' && (
+        {!signed && PAPER_ROLES.includes(receipt.user_role) && (
           <TouchableOpacity
             style={[styles.iconDeleteBtn, { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }]}
-            onPress={() => handleEdit(receipt)}
+            onPress={() => handleEdit(receipt, true)}
             testID="standard-receipt-paper"
             accessibilityLabel="Quietanza su carta"
           >
             <Ionicons name="print-outline" size={18} color="#1E3A8A" />
           </TouchableOpacity>
         )}
-        <TouchableOpacity style={styles.iconDeleteBtn} onPress={() => handleDelete(receipt)} data-testid="standard-receipt-delete">
+        <TouchableOpacity style={styles.iconDeleteBtn} onPress={() => handleDelete(receipt)} testID="standard-receipt-delete">
           <Ionicons name="trash-outline" size={18} color="#D32F2F" />
         </TouchableOpacity>
       </View>
@@ -834,6 +859,25 @@ export default function QuietanzePage() {
                 </TouchableOpacity>
               )}
 
+              {/* 🆕 28/12/2026 — Promemoria firmatari su carta (in alto, per trovarlo subito) */}
+              {paperPending.length > 0 && (
+                <View style={[styles.section, styles.paperBox]} testID="paper-reminder-section">
+                  <Text style={styles.paperTitle}>🖨️ Su carta — da stampare e far firmare ({paperPending.length})</Text>
+                  <Text style={styles.paperHint}>Quietanze in attesa di chi firma a penna, dalla più vecchia. Tocca la stampante per stampare e poi registrare.</Text>
+                  {paperPending.map((r: any, i: number) => (
+                    <View key={`pp-${i}`} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 6, borderTopWidth: i ? 1 : 0, borderTopColor: '#E3E7F5' }}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontSize: 14, fontWeight: '600', color: '#333' }}>{r.user_name}</Text>
+                        <Text style={{ fontSize: 12, color: '#666' }}>{getRoleLabel(r.user_role)} · {MONTH_NAMES[r.month]} {r.year} · {formatCurrency(r.amount_gross)}</Text>
+                      </View>
+                      <TouchableOpacity testID={`paper-reminder-print-${i}`} onPress={() => handleEdit(r, true)} style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
+                        <Ionicons name="print-outline" size={22} color="#1E3A8A" />
+                      </TouchableOpacity>
+                    </View>
+                  ))}
+                </View>
+              )}
+
               {/* Pending Custom Receipts */}
               {pendingCustom.length > 0 && (
                 <View style={styles.section}>
@@ -939,7 +983,7 @@ export default function QuietanzePage() {
                       )}
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8, justifyContent: 'center' }}>
                         <Ionicons name="checkmark-circle" size={14} color="#4CAF50" />
-                        <Text style={{ fontSize: 12, color: '#4CAF50', fontWeight: '600' }}>{receipt.signed_on_paper ? 'Firmata su carta' : `Firmata dal ${(getRoleLabel(receipt.user_role) || 'firmatario').toLowerCase()}`}</Text>
+                        <Text style={{ fontSize: 12, color: '#4CAF50', fontWeight: '600' }}>{receipt.signed_on_paper ? 'Firmata su carta' : `Firmata dal ${ROLE_PLAIN[receipt.user_role] || 'firmatario'}`}</Text>
                       </View>
                       {renderAdvanceSplit(receipt)}
                       {renderReceiptActions(receipt)}
@@ -1103,8 +1147,8 @@ export default function QuietanzePage() {
         <View style={styles.modalOverlay}>
           <View style={styles.editModalContent}>
             <View style={styles.editModalHeader}>
-              <Text style={styles.editModalTitle}>✏️ Modifica Quietanza</Text>
-              <TouchableOpacity onPress={() => setEditModalVisible(false)}>
+              <Text style={styles.editModalTitle}>{paperOnlyMode ? '🖊️ Quietanza su carta' : '✏️ Modifica Quietanza'}</Text>
+              <TouchableOpacity onPress={() => setEditModalVisible(false)} testID="edit-modal-close">
                 <Ionicons name="close" size={24} color="#666" />
               </TouchableOpacity>
             </View>
@@ -1122,6 +1166,7 @@ export default function QuietanzePage() {
                   <Text style={styles.editModalValue}>{formatCurrency(selectedReceipt.standard_amount)}</Text>
                 </View>
                 
+                {!paperOnlyMode && (<>
                 <View style={styles.editInputContainer}>
                   <Text style={styles.editModalLabel}>Nuovo importo (€)</Text>
                   <TextInput
@@ -1152,13 +1197,22 @@ export default function QuietanzePage() {
                     )}
                   </TouchableOpacity>
                 </View>
+                </>)}
 
                 {/* 🆕 28/12/2026 — Quietanza su CARTA per collaboratori che non usano l'app */}
-                {selectedReceipt.user_role === 'collaboratore' && !selectedReceipt.receipt_signed && (
+                {PAPER_ROLES.includes(selectedReceipt.user_role) && !selectedReceipt.receipt_signed && (
                   <View style={styles.paperBox} testID="paper-receipt-box">
                     <Text style={styles.paperTitle}>🖊️ Quietanza su carta</Text>
+                    <TouchableOpacity
+                      testID="paper-signer-toggle"
+                      onPress={() => setPaperSigner(selectedReceipt.user_id, !paperSigners.has(selectedReceipt.user_id))}
+                      style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 }}
+                    >
+                      <Ionicons name={paperSigners.has(selectedReceipt.user_id) ? 'checkbox' : 'square-outline'} size={20} color="#1E3A8A" />
+                      <Text style={{ fontSize: 13, color: '#1E3A8A', fontWeight: '600' }}>Firma sempre su carta (mostra nel promemoria)</Text>
+                    </TouchableOpacity>
                     <Text style={styles.paperHint}>
-                      Per chi non può firmare online. Il documento è identico a quello online (pregresso, compenso del mese, soglie, netto), con data e firma da compilare a penna.
+                      Per chi non può firmare online (collaboratori, coach, dirigenti, atleti PRO). Il documento è identico a quello online (pregresso, compenso del mese, soglie, netto), con data e firma da compilare a penna.
                     </Text>
                     <Text style={styles.editModalLabel}>{"Compensi da altre associazioni dall'ultima quietanza (€)"}</Text>
                     <TextInput
@@ -1167,6 +1221,7 @@ export default function QuietanzePage() {
                       onChangeText={setPaperExternal}
                       keyboardType="numeric"
                       placeholder="Es. 0"
+                      placeholderTextColor="#9AA0A6"
                       testID="paper-external-input"
                     />
                     <TouchableOpacity style={[styles.paperBtn, { backgroundColor: '#1E3A8A' }]} onPress={handlePaperPreview} disabled={paperBusy} testID="paper-print-btn">

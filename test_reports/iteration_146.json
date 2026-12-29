@@ -1,0 +1,48 @@
+{
+  "summary": "Tested the 'quietanza su carta' (paper receipt) extension to coach, dirigente, collaboratore and athlete PRO, plus the paper-signer reminder, in /admin/quietanze at 390x844. Test data: 4 synthetic zzui- people, each with UNSIGNED STANDARD receipts for Oct and Nov 2026 (amount equals monthly_compensation). BACKEND: 7/7 pytest pass (tests/test_paper_signers.py). GET /admin/paper-signers returns {ids}. Non-admin (dirigente) gets 403 on GET and PATCH. Unauthenticated gets 401/403. PATCH on an unknown id gets 404, an empty body gets 422. Toggle on/off works for users and athletes and is reflected in GET. Preview returns 200 with a PDF for all 4 roles. FRONTEND: the print icon standard-receipt-paper shows on all 9 unsigned standard receipts (8 synthetic plus the real DARK FRANZ) and is 44x44. Tapping it opens the modal with paper-receipt-box for the right person and period. paper-print-btn calls the correct role endpoint with paper_mode='preview', gets 200 and opens a new tab, for coach /coach/{id}/compensation/receipt, dirigente /dirigente/{id}/compensation/receipt, collaboratore /collaboratore/{id}/compensation/receipt and athlete /athletes/{id}/compensation/receipt-sign. Printing November before October shows the backend chronology error in an Alert. paper-signer-toggle sends PATCH {on:true/false} (200) and the checkbox icon updates. paper-reminder-section appears with the title 'Su carta — da stampare e far firmare (n)': 2 rows for coach only, 4 rows for coach plus athlete, sorted Oct coach, Oct athlete, Nov coach, Nov athlete. It persists after reload and disappears when both are toggled off. paper-reminder-print-{i} (44x44) opens the same modal for the right row and its print works. Extra end-to-end check: registering the dirigente October receipt from the UI (date plus JPEG through the file chooser) returned 200 and showed the 'Registrata' alert. The pending count went from 9 to 8 and the dirigente was auto-added as a paper signer, so the reminder showed his November receipt (1). DB: the comp record is signed with date 2026-12-28 11:00, signed_document has signed_on_paper=True and 2 pages, no duplicate. All synthetic data was cleaned up and verified at 0 residue. No real person was toggled (paper_signer true count is 0).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/admin/quietanze/all", "issue": "The response never includes signed_on_paper for any role. The paper register endpoints for coach/dirigente/collaboratore set signed_on_paper only on signed_documents, not on the *_compensations record, and the quietanze/all mapping does not expose it for athletes either. So the frontend label 'Firmata su carta' (quietanze.tsx:963) can never show, and a paper-signed custom receipt wrongly says 'Firmata dal coach/dirigente'. Reproduced: after registering the dirigente paper receipt, the API returned signed_on_paper=None."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "standard receipt card", "issue": "renderStandardCard uses the data-testid prop on a View and the delete TouchableOpacity (quietanze.tsx:551, :582). RN-web does not render it (found 0 elements for standard-receipt-coach-2026-10). Use testID instead.", "testID": "standard-receipt-{role}-{y}-{m} / standard-receipt-delete", "priority": "low"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Gestione Quietanze", "issues": [
+        "paper-reminder-section is rendered after 'Quietanze Personalizzate Firmate' (29 cards), so the reminder sits far down the page. Move it near the top (after the stats / Riepiloghi) so it actually works as a reminder.",
+        "'Quietanze Standard in Attesa' (where the print icons are) is rendered after 'Quietanze Standard Firmate' (46 cards). The pending items should come before the signed ones.",
+        "Pending standard receipts are listed in API order (Nov before Oct), not chronologically. Since the backend enforces chronological order, printing the first card can fail with 'Ordine cronologico richiesto'."
+      ]},
+      {"screen": "Modifica Quietanza modal (opened from the print icon)", "issues": [
+        "Tapping the print icon opens a modal titled '✏️ Modifica Quietanza' with 'Nuovo importo' plus Annulla/Salva above the paper box. This is confusing when the intent is to print, and the paper box is below the fold at 390x844. Consider a dedicated title/mode or scrolling to the paper box.",
+        "The paper-external-input placeholder 'Es. 0' renders dark and bold like a real value. Set placeholderTextColor (e.g. #999).",
+        "The paper date default uses new Date().toISOString() (UTC), so between 00:00 and 01:00/02:00 Italian time it shows the previous day."
+      ]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_paper_signers.py", "/app/backend/tests/seed_paper_roles_ui.py", "/app/test_reports/pytest/pytest_paper_signers.xml"],
+  "action_items": [
+    "Expose signed_on_paper in /admin/quietanze/all for all roles. Either persist signed_on_paper=True on the *_compensations / athlete receipt record at register, or join from signed_documents. Then show 'Firmata su carta' on standard signed cards too.",
+    "Move paper-reminder-section near the top of Gestione Quietanze, and render 'Standard in Attesa' before 'Standard Firmate'.",
+    "Sort pending standard receipts chronologically (year, month).",
+    "Replace data-testid with testID in renderStandardCard (quietanze.tsx:551, :582).",
+    "Add placeholderTextColor to paper inputs. Compute the default paper date in local time (Europe/Rome), not UTC."
+  ],
+  "critical_code_review_comments": [
+    "quietanze.tsx is 1800+ lines. Extract the paper-receipt box/reminder and the card renderers into components.",
+    "paperBody uses editAmount (the unsaved 'Nuovo importo' field) as amount_gross, so print/register can silently create a custom-amount receipt if the admin typed in that field without saving. Make sure this is intended.",
+    "The paper-signer toggle can only be reached from a modal of an UNSIGNED receipt. Once a person has no pending receipts, there is no UI to un-flag them (minor)."
+  ],
+  "updated_files": ["/app/frontend/app/admin/quietanze.tsx (added testID='edit-modal-close' to the Modifica modal close button)", "/app/backend/tests/test_paper_signers.py (new)", "/app/backend/tests/seed_paper_roles_ui.py (new)"],
+  "success_rate": {"backend": "100% (7/7)", "frontend": "100% of requested flows pass; 1 minor backend data-exposure bug and design issues reported"},
+  "seed_data_creation": "Synthetic zzui-{role}-xxxx users/athlete plus 8 unsigned compensation records (via seed_paper_roles_ui.py seed). All removed with 'clean', including the signed_document, external_compensation and comp records created by the UI register test. Verified 0 residue.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Login on web: accept cookies, fill placeholders Email/Password, click the 'Accedi' text, then goto /admin/quietanze. Seed with: python3 /app/backend/tests/seed_paper_roles_ui.py seed (contract_start 2026-10-01, Oct+Nov unsigned, amount 300 = monthly so they are STANDARD). Clean with: ... clean. Pending standard print icons are [data-testid=standard-receipt-paper] in order coach/dir/collab/athlete Nov, then the same for Oct, then DARK FRANZ (real, do not register). Close the modal via text 'Annulla' (.last) or testID edit-modal-close. Use page.expect_file_chooser on paper-scan-btn for the scan.",
+  "rca_of_issue": "Missing 'Firmata su carta' label: the register flow writes signed_on_paper only to signed_documents (server.py ~26733, ~32534, ~13502), and admin_quietanze_all (server.py ~23187) maps comp records without that field."
+}
