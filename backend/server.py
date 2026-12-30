@@ -7636,6 +7636,7 @@ async def get_user_detail(user_id: str, current_user = Depends(get_current_user)
         "offline_account": bool(user.get("offline_account", False)),
         "province_of_birth": user.get("province_of_birth") or user.get("birth_province"),
         "nationality": user.get("nationality"),
+        "paper_contract_signed_at": user.get("paper_contract_signed_at"),
         # Photo
         "profile_photo": user.get("profile_photo"),
         "profile_photo_artistic": user.get("profile_photo_artistic"),
@@ -44089,6 +44090,8 @@ from routes.worker_timeline import router as worker_timeline_router  # 🆕 Cron
 api_router.include_router(pension_declarations_router)
 api_router.include_router(quietanze_archive_router)
 api_router.include_router(worker_timeline_router)
+from routes.paper_contract import router as paper_contract_router  # 🆕 Accordo su carta (lavoratore senza app)
+api_router.include_router(paper_contract_router)
 api_router.include_router(notifications_router)
 api_router.include_router(settings_router)
 api_router.include_router(seasons_router)

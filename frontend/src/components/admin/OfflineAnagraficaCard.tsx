@@ -5,6 +5,7 @@
 import React, { useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, Alert, Platform } from 'react-native';
 import api from '../../services/api';
+import OfflineContractSection from './OfflineContractSection';
 
 const FIELDS: [string, string][] = [
   ['last_name', 'Cognome'],
@@ -83,6 +84,7 @@ export default function OfflineAnagraficaCard({ user, onSaved }: { user: any; on
       <TouchableOpacity testID="offline-ana-save" onPress={save} disabled={saving} style={[styles.btn, saving && { opacity: 0.6 }]}>
         {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>Salva anagrafica</Text>}
       </TouchableOpacity>
+      <OfflineContractSection user={user} onSaved={onSaved} />
     </View>
   );
 }
