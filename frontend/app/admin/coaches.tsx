@@ -20,6 +20,7 @@ import api from '../../src/services/api';
 import { sharedGet } from '../../src/services/sharedGet';
 import { Team } from '../../src/types';
 import { exportToExcel } from '../../src/utils/excelExport';
+import OfflineWorkerCreate from '../../src/components/admin/OfflineWorkerCreate';
 
 import { formatCurrency, formatAmount } from '../../src/utils/formatCurrency';
 interface Coach {
@@ -440,6 +441,8 @@ export default function CoachesScreen() {
           )}
         </TouchableOpacity>
       </View>
+
+      <OfflineWorkerCreate defaultRole="coach" />
 
       <FlatList
         data={[...pendingCoaches, ...coaches]}

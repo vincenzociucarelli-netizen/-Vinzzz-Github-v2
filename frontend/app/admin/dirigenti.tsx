@@ -16,6 +16,7 @@ import api from '../../src/services/api';
 import { sharedGet } from '../../src/services/sharedGet';
 import { Ionicons } from '../../src/components/Icon';
 import { exportToExcel } from '../../src/utils/excelExport';
+import OfflineWorkerCreate from '../../src/components/admin/OfflineWorkerCreate';
 
 interface Dirigente {
   id: string;
@@ -372,6 +373,8 @@ export default function DirigentiScreen() {
           )}
         </TouchableOpacity>
       </View>
+
+      <OfflineWorkerCreate defaultRole="dirigente" />
 
       <FlatList
         data={[...pendingUsers, ...dirigenti]}

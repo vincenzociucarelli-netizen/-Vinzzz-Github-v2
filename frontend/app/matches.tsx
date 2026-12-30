@@ -23,6 +23,7 @@ export default function SocietyMatchesScreen() {
   const [excludePast, setExcludePast] = useState(true);
   const [onlySelected, setOnlySelected] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [teamFilter, setTeamFilter] = useState<string>('all');
 
   const load = useCallback(async () => {
     try {
@@ -106,6 +107,7 @@ export default function SocietyMatchesScreen() {
 
   const today = new Date(new Date().toDateString());
   const filtered = matches.filter((m) => {
+    if (teamFilter !== 'all' && m.team_id !== teamFilter) return false;
     const d = m.date ? new Date(m.date) : null;
     const hasResult = !!(m.result || m.score || m.sets_home != null);
     if (!d || isNaN(d.getTime())) return filterMode === 'all';
@@ -173,6 +175,21 @@ export default function SocietyMatchesScreen() {
           </TouchableOpacity>
         ))}
       </View>
+
+      {teamsList.length > 0 && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.teamFilterBar}
+          contentContainerStyle={styles.teamFilterContent} testID="team-filter-bar">
+          {[{ id: 'all', name: 'Tutte le squadre' }, ...teamsList].map((t) => {
+            const on = teamFilter === t.id;
+            return (
+              <TouchableOpacity key={t.id} onPress={() => setTeamFilter(t.id)} testID={`team-filter-${t.id}`}
+                style={[styles.teamChip, on && styles.teamChipOn]}>
+                <Text style={[styles.teamChipText, on && styles.teamChipTextOn]}>{t.name}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      )}
 
       {loading ? (
         <ActivityIndicator style={{ marginTop: 40 }} size="large" color="#1565C0" />
@@ -291,6 +308,12 @@ export default function SocietyMatchesScreen() {
 }
 
 const styles = StyleSheet.create({
+  teamFilterBar: { flexGrow: 0, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#eee' },
+  teamFilterContent: { paddingHorizontal: 12, paddingVertical: 8, gap: 8 },
+  teamChip: { minHeight: 36, paddingHorizontal: 14, borderRadius: 18, borderWidth: 1, borderColor: '#DDD', backgroundColor: '#fff', justifyContent: 'center' },
+  teamChipOn: { backgroundColor: '#1565C0', borderColor: '#1565C0' },
+  teamChipText: { fontSize: 13, color: '#555', fontWeight: '600' },
+  teamChipTextOn: { color: '#fff' },
   container: { flex: 1, backgroundColor: '#F2F4F7' },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#1565C0', paddingHorizontal: 12, paddingVertical: 14 },
   backBtn: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },

@@ -81,6 +81,8 @@ export default function AdminMatches() {
 
   // Filter state
   const [filterMode, setFilterMode] = useState<'upcoming' | 'played' | 'all'>('upcoming');
+  // 🆕 30/12/2026 — Filtro calendario per squadra
+  const [teamFilter, setTeamFilter] = useState<string>('all');
 
   // 🆕 24/09/2026 — Opzioni export Excel: squadra + casa/trasferta + stato
   const [exportModalVisible, setExportModalVisible] = useState(false);
@@ -1291,6 +1293,7 @@ export default function AdminMatches() {
     today.setHours(0, 0, 0, 0);
     
     const filtered = matches.filter(match => {
+      if (teamFilter !== 'all' && match.team_id !== teamFilter) return false;
       const matchDate = new Date(match.date);
       matchDate.setHours(0, 0, 0, 0);
       const hasResult = match.result && match.result.trim() !== '' && match.result !== '-';
@@ -1457,6 +1460,22 @@ export default function AdminMatches() {
           </TouchableOpacity>
         ))}
       </View>
+
+      {/* 🆕 30/12/2026 — Filtro per squadra */}
+      {teams.length > 0 && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.teamFilterBar}
+          contentContainerStyle={styles.teamFilterContent} testID="team-filter-bar">
+          {[{ id: 'all', name: 'Tutte le squadre' }, ...[...teams].sort((a, b) => a.name.localeCompare(b.name))].map(t => {
+            const on = teamFilter === t.id;
+            return (
+              <TouchableOpacity key={t.id} onPress={() => setTeamFilter(t.id)} testID={`team-filter-${t.id}`}
+                style={[styles.teamChip, on && styles.teamChipOn]}>
+                <Text style={[styles.teamChipText, on && styles.teamChipTextOn]}>{t.name}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      )}
 
       <ScrollView
         style={styles.content}
@@ -2346,6 +2365,12 @@ const styles = StyleSheet.create({
     gap: 8,
     backgroundColor: '#f5f5f5',
   },
+  teamFilterBar: { flexGrow: 0, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#eee' },
+  teamFilterContent: { paddingHorizontal: 12, paddingVertical: 8, gap: 8 },
+  teamChip: { minHeight: 36, paddingHorizontal: 14, borderRadius: 18, borderWidth: 1, borderColor: '#DDD', backgroundColor: '#fff', justifyContent: 'center' },
+  teamChipOn: { backgroundColor: '#007AFF', borderColor: '#007AFF' },
+  teamChipText: { fontSize: 13, color: '#555', fontWeight: '600' },
+  teamChipTextOn: { color: '#fff' },
   filterTab: {
     flex: 1,
     flexDirection: 'row',
