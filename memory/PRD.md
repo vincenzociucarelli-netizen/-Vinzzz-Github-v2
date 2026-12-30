@@ -2550,3 +2550,4 @@ restituisce is_test_user=True. Solo backend → richiede redeploy Render.
 
 - 30/12/2026: Pulsante grande "Nuovo … senza app" (src/components/admin/OfflineWorkerCreate.tsx, testID offline-worker-add-btn) sotto l'header in admin/collaboratori, admin/coaches, admin/dirigenti (sostituisce la piccola icona person-add e il modal inline di collaboratori).
 - 30/12/2026: Calendario gare filtrabile per squadra: chip orizzontali (testID team-filter-bar / team-filter-{id|all}) in admin/matches.tsx e app/matches.tsx (vista società), combinati con Da disputare/Giocate/Tutte.
+- 30/12/2026: Stampa calendario della squadra selezionata (testID team-print-btn) in admin/matches.tsx e app/matches.tsx: PDF via downloadMatchCalendarPDF con nuovo campo teamName (titolo "Calendario Gare — Squadra", senza colonna Squadra, con colonna Ritrovo), rispetta Da disputare/Giocate/Tutte.

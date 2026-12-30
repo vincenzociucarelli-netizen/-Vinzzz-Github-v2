@@ -5,6 +5,7 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '../src/components/Icon';
 import api from '../src/services/api';
 import { championshipColor } from '../src/utils/championshipColor';
+import { downloadMatchCalendarPDF, MatchRow } from '../src/utils/matchCalendarReport';
 
 const MONTHS = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
 
@@ -135,6 +136,53 @@ export default function SocietyMatchesScreen() {
   });
   teamsList.sort((a, b) => a.name.localeCompare(b.name));
 
+  // 🆕 30/12/2026 — Stampa il calendario della sola squadra selezionata
+  const [printingTeam, setPrintingTeam] = useState(false);
+  const printTeamCalendar = async () => {
+    const team = teamsList.find((t) => t.id === teamFilter);
+    if (!team || printingTeam) return;
+    const list = [...filtered].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    if (list.length === 0) {
+      const msg = `Non ci sono gare di ${team.name} in questa vista.`;
+      if (Platform.OS === 'web') window.alert(msg); else Alert.alert('Nessuna gara', msg);
+      return;
+    }
+    setPrintingTeam(true);
+    try {
+      const two = (n: number) => String(n).padStart(2, '0');
+      const rows: MatchRow[] = list.map((m) => {
+        const d = m.date ? new Date(m.date) : null;
+        const ok = d && !isNaN(d.getTime());
+        return {
+          squadra: m.team_name || '', garaN: m.match_number || '', campionato: m.championship || '', girone: m.girone || '',
+          casaTrasferta: (m.home_away || 'home') === 'home' ? 'Casa' : 'Trasferta', avversario: m.opponent || '',
+          data: ok ? `${two(d!.getUTCDate())}/${two(d!.getUTCMonth() + 1)}/${d!.getUTCFullYear()}` : '',
+          ora: ok ? `${two(d!.getUTCHours())}:${two(d!.getUTCMinutes())}` : '',
+          impianto: m.venue || '', citta: m.city || '', ritrovo: m.meeting_time || '', risultato: m.result || '',
+        };
+      });
+      let logo: string | null = null;
+      let societyName = list[0]?.society_name || '';
+      try {
+        const r = await api.get('/settings/society?include_images=true');
+        logo = r.data?.logo || null;
+        societyName = r.data?.name || societyName;
+      } catch { /* intestazione senza logo */ }
+      await downloadMatchCalendarPDF({
+        societyName: societyName || 'RegistraTEAM',
+        societyLogo: logo,
+        subtitle: filterMode === 'upcoming' ? 'Gare da disputare' : filterMode === 'played' ? 'Gare giocate' : 'Tutte le gare della stagione',
+        teamName: team.name,
+        rows,
+        fileName: `calendario_${team.name.replace(/[^a-z0-9]+/gi, '_')}`,
+      });
+    } catch {
+      Alert.alert('Errore', 'Impossibile creare il PDF del calendario');
+    } finally {
+      setPrintingTeam(false);
+    }
+  };
+
   const fmtDate = (iso?: string) => {
     if (!iso) return '';
     const d = new Date(iso);
@@ -189,6 +237,12 @@ export default function SocietyMatchesScreen() {
             );
           })}
         </ScrollView>
+      )}
+      {teamFilter !== 'all' && (
+        <TouchableOpacity onPress={printTeamCalendar} disabled={printingTeam} style={styles.teamPrintBtn} testID="team-print-btn">
+          {printingTeam ? <ActivityIndicator color="#fff" size="small" /> : <Ionicons name="print-outline" size={18} color="#fff" />}
+          <Text style={styles.teamPrintText}>Stampa calendario {teamsList.find(t => t.id === teamFilter)?.name || ''} (PDF)</Text>
+        </TouchableOpacity>
       )}
 
       {loading ? (
@@ -314,6 +368,8 @@ const styles = StyleSheet.create({
   teamChipOn: { backgroundColor: '#1565C0', borderColor: '#1565C0' },
   teamChipText: { fontSize: 13, color: '#555', fontWeight: '600' },
   teamChipTextOn: { color: '#fff' },
+  teamPrintBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#1565C0', minHeight: 44, marginHorizontal: 12, marginTop: 8, borderRadius: 10, paddingHorizontal: 12 },
+  teamPrintText: { color: '#fff', fontWeight: '700', fontSize: 14 },
   container: { flex: 1, backgroundColor: '#F2F4F7' },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#1565C0', paddingHorizontal: 12, paddingVertical: 14 },
   backBtn: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },

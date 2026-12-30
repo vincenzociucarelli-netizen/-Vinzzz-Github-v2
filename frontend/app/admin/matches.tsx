@@ -626,6 +626,54 @@ export default function AdminMatches() {
     }
   };
 
+  const matchToRow = (m: Match): MatchRow => {
+    const { dataStr, oraStr } = fmtDate(m.date);
+    return {
+      squadra: m.team_name || '',
+      garaN: m.match_number || '',
+      campionato: m.championship || '',
+      girone: m.girone || '',
+      casaTrasferta: m.home_away === 'home' ? 'Casa' : 'Trasferta',
+      avversario: m.opponent || '',
+      data: dataStr,
+      ora: oraStr,
+      impianto: m.venue || '',
+      citta: m.city || '',
+      ritrovo: m.meeting_time || '',
+      risultato: m.result || '',
+    };
+  };
+
+  // 🆕 30/12/2026 — Stampa il calendario della sola squadra selezionata nel filtro
+  const [printingTeam, setPrintingTeam] = useState(false);
+  const printTeamCalendar = async () => {
+    const team = teams.find(t => t.id === teamFilter);
+    if (!team || printingTeam) return;
+    const list = Object.values(groupMatchesByMonth()).flat()
+      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    if (list.length === 0) {
+      const msg = `Non ci sono gare di ${team.name} in questa vista.`;
+      if (Platform.OS === 'web') window.alert(msg); else Alert.alert('Nessuna gara', msg);
+      return;
+    }
+    setPrintingTeam(true);
+    try {
+      const view = filterMode === 'upcoming' ? 'Gare da disputare' : filterMode === 'played' ? 'Gare giocate' : 'Tutte le gare della stagione';
+      await downloadMatchCalendarPDF({
+        societyName: societyInfo.name || 'RegistraTEAM',
+        societyLogo: societyInfo.logo,
+        subtitle: view,
+        teamName: team.name,
+        rows: list.map(matchToRow),
+        fileName: `calendario_${team.name.replace(/[^a-z0-9]+/gi, '_')}`,
+      });
+    } catch {
+      Alert.alert('Errore', 'Impossibile creare il PDF del calendario');
+    } finally {
+      setPrintingTeam(false);
+    }
+  };
+
   // 🆕 24/09/2026 — Esporta le gare in PDF (riepilogo + una sezione per squadra)
   const handleExportPDF = async () => {
     if (exporting) return;
@@ -636,29 +684,12 @@ export default function AdminMatches() {
         Alert.alert('Nessuna gara', 'Non ci sono gare da esportare per i filtri selezionati.');
         return;
       }
-      const toRow = (m: Match): MatchRow => {
-        const { dataStr, oraStr } = fmtDate(m.date);
-        return {
-          squadra: m.team_name || '',
-          garaN: m.match_number || '',
-          campionato: m.championship || '',
-          girone: m.girone || '',
-          casaTrasferta: m.home_away === 'home' ? 'Casa' : 'Trasferta',
-          avversario: m.opponent || '',
-          data: dataStr,
-          ora: oraStr,
-          impianto: m.venue || '',
-          citta: m.city || '',
-          ritrovo: m.meeting_time || '',
-          risultato: m.result || '',
-        };
-      };
       // 🆕 Unica lista cronologica (list è già ordinata per data)
       await downloadMatchCalendarPDF({
         societyName: societyInfo.name || 'RegistraTEAM',
         societyLogo: societyInfo.logo,
         subtitle: exportSubtitle(),
-        rows: list.map(toRow),
+        rows: list.map(matchToRow),
         fileName: exportFileName(),
       });
       setExportModalVisible(false);
@@ -1475,6 +1506,12 @@ export default function AdminMatches() {
             );
           })}
         </ScrollView>
+      )}
+      {teamFilter !== 'all' && (
+        <TouchableOpacity onPress={printTeamCalendar} disabled={printingTeam} style={styles.teamPrintBtn} testID="team-print-btn">
+          {printingTeam ? <ActivityIndicator color="#fff" size="small" /> : <Ionicons name="print-outline" size={18} color="#fff" />}
+          <Text style={styles.teamPrintText}>Stampa calendario {teams.find(t => t.id === teamFilter)?.name || ''} (PDF)</Text>
+        </TouchableOpacity>
       )}
 
       <ScrollView
@@ -2371,6 +2408,8 @@ const styles = StyleSheet.create({
   teamChipOn: { backgroundColor: '#007AFF', borderColor: '#007AFF' },
   teamChipText: { fontSize: 13, color: '#555', fontWeight: '600' },
   teamChipTextOn: { color: '#fff' },
+  teamPrintBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#1E3A8A', minHeight: 44, marginHorizontal: 12, marginTop: 8, borderRadius: 10, paddingHorizontal: 12 },
+  teamPrintText: { color: '#fff', fontWeight: '700', fontSize: 14 },
   filterTab: {
     flex: 1,
     flexDirection: 'row',

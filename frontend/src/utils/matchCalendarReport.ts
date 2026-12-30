@@ -29,6 +29,7 @@ export interface MatchCalendarPDFData {
   subtitle: string; // descrizione filtri applicati
   rows: MatchRow[]; // 🆕 tutte le gare in ordine cronologico (unica lista, come il Riepilogo Excel)
   fileName: string;
+  teamName?: string; // 🆕 30/12/2026 — calendario di una sola squadra (titolo dedicato, senza colonna Squadra, con Ritrovo)
 }
 
 const esc = (v: string | undefined | null): string => {
@@ -44,7 +45,7 @@ const logoSrc = (logo?: string | null): string => {
 };
 
 // 🆕 Unica tabella cronologica con tutte le gare (stesso layout del foglio Riepilogo Excel).
-const matchesTable = (rows: MatchRow[]): string => {
+const matchesTable = (rows: MatchRow[], single = false): string => {
   const body = rows.length
     ? rows.map((r, i) => `
       <tr>
@@ -52,12 +53,13 @@ const matchesTable = (rows: MatchRow[]): string => {
         <td>${esc(r.data)}</td>
         <td style="text-align:center;">${esc(r.ora)}</td>
         <td style="text-align:center;">${esc(r.casaTrasferta)}</td>
-        <td>${esc(r.squadra)}</td>
+        ${single ? '' : `<td>${esc(r.squadra)}</td>`}
         <td style="text-align:center; font-weight:bold;">${esc(r.garaN)}</td>
         <td>${esc(r.campionato)}</td>
         <td>${esc(r.avversario)}</td>
         <td>${esc(r.impianto)}</td>
         <td>${esc(r.citta)}</td>
+        ${single ? `<td style="text-align:center;">${esc(r.ritrovo)}</td>` : ''}
       </tr>`).join('')
     : `<tr><td colspan="10" style="text-align:center; color:#666; font-style:italic;">Nessuna gara</td></tr>`;
   return `<table>
@@ -66,12 +68,13 @@ const matchesTable = (rows: MatchRow[]): string => {
       <th style="width:80px;">Data</th>
       <th style="width:42px; text-align:center;">Ora</th>
       <th style="width:64px; text-align:center;">Casa/Tras.</th>
-      <th style="width:110px;">Squadra</th>
+      ${single ? '' : '<th style="width:110px;">Squadra</th>'}
       <th style="width:60px; text-align:center;">Gara N.</th>
       <th style="width:120px;">Campionato</th>
       <th style="width:150px;">Avversario</th>
       <th style="width:160px;">Impianto</th>
       <th style="width:130px;">Città</th>
+      ${single ? '<th style="width:60px; text-align:center;">Ritrovo</th>' : ''}
     </tr></thead>
     <tbody>${body}</tbody>
   </table>`;
@@ -81,12 +84,12 @@ export const generateMatchCalendarHTML = (d: MatchCalendarPDFData): string => {
   const today = new Date();
   const todayStr = `${String(today.getDate()).padStart(2, '0')}/${String(today.getMonth() + 1).padStart(2, '0')}/${today.getFullYear()}`;
 
-  const section = `<h2 class="sec">Tutte le gare in ordine cronologico <span class="count">(${d.rows.length} gare)</span></h2>
-    ${matchesTable(d.rows)}`;
+  const section = `<h2 class="sec">${d.teamName ? `Gare ${esc(d.teamName)}` : 'Tutte le gare'} in ordine cronologico <span class="count">(${d.rows.length} gare)</span></h2>
+    ${matchesTable(d.rows, !!d.teamName)}`;
 
   return `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=1123">
-<title>Calendario Gare — ${esc(d.societyName)}</title>
+<title>Calendario Gare — ${esc(d.teamName || d.societyName)}</title>
 <style>
   @page { margin: 10mm; size: A4 landscape; }
   * { margin:0; padding:0; box-sizing:border-box; }
@@ -113,7 +116,7 @@ export const generateMatchCalendarHTML = (d: MatchCalendarPDFData): string => {
     <div class="left">
       ${d.societyLogo ? `<img src="${logoSrc(d.societyLogo)}" />` : ''}
       <div>
-        <h1>Calendario Gare</h1>
+        <h1>Calendario Gare${d.teamName ? ` — ${esc(d.teamName)}` : ''}</h1>
         <div class="sub">${esc(d.subtitle)}</div>
       </div>
     </div>
