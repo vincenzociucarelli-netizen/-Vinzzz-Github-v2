@@ -6779,6 +6779,19 @@ async def admin_dashboard_live_stats(current_user = Depends(get_current_user)):
     }
 
 
+@api_router.get("/admin/online-users")
+async def admin_online_users(current_user = Depends(get_current_user)):
+    """🆕 31/12/2026 — Elenco di chi è collegato (attivo negli ultimi 5 minuti), stessa società."""
+    if current_user.get("role") != UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Solo admin")
+    five_min_ago = (datetime.utcnow() - timedelta(minutes=5)).isoformat()
+    users = await db.users.find(
+        {"society_id": current_user.get("society_id"), "last_active_at": {"$gte": five_min_ago}},
+        {"_id": 0, "id": 1, "full_name": 1, "role": 1, "email": 1, "last_active_at": 1},
+    ).sort("last_active_at", -1).to_list(200)
+    return {"users": users}
+
+
 @api_router.get("/users/parents")
 async def get_parents(include_all: bool = False, current_user = Depends(get_current_user)):
     """Get all parents linked to athletes active in current season.
