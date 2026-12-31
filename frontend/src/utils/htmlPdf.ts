@@ -3,7 +3,7 @@
  * stampante) invece della finestra di stampa del browser.
  * - Web: impagina l'HTML in un iframe nascosto, lo cattura con html2canvas e
  *   crea il PDF A4 con jsPDF (tagli pagina tra le righe, non a metà testo).
- *   Su telefono apre la condivisione del file, altrimenti lo scarica.
+ *   Su telefono apre la condivisione del file; su computer lo apre in una nuova scheda.
  * - Mobile: expo-print genera il PDF, lo rinomina e apre la condivisione.
  */
 import { Platform } from 'react-native';
@@ -115,13 +115,49 @@ export const htmlToPdfBlob = async (html: string): Promise<Blob> => {
   }
 };
 
-/** Web: condivide il file PDF (telefono) o lo scarica (computer). */
-export const shareOrDownloadPdfBlob = async (blob: Blob, fileName: string, title: string) => {
+const isTouchDevice = () => {
+  const nav = navigator as any;
+  return typeof window !== 'undefined' && ('ontouchstart' in window || nav.maxTouchPoints > 0);
+};
+
+const escHtml = (t: string) => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
+
+/** Computer: apre subito una nuova scheda "Preparazione PDF…" (entro il click, così il browser non la blocca). */
+const preOpenPdfTab = (): Window | null => {
+  if (isTouchDevice()) return null;
+  try {
+    const w = window.open('', '_blank');
+    if (w) {
+      w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Preparazione PDF…</title></head>'
+        + '<body style="font-family:Arial,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;color:#555;">'
+        + '<div>⏳ Preparazione del PDF in corso…</div></body></html>');
+      w.document.close();
+    }
+    return w;
+  } catch { return null; }
+};
+
+/** Mostra il PDF nella scheda: visualizzatore del browser + pulsante "Scarica" con il nome giusto. */
+const showPdfInTab = (w: Window, url: string, name: string) => {
+  const n = escHtml(name);
+  w.document.open();
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${n}</title>
+<style>html,body{margin:0;height:100%;font-family:Arial,sans-serif;background:#525659}
+.bar{height:48px;display:flex;align-items:center;gap:12px;padding:0 16px;background:#1E3A8A;color:#fff}
+.bar b{flex:1;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar a{background:#fff;color:#1E3A8A;text-decoration:none;font-weight:bold;padding:8px 14px;border-radius:8px;font-size:14px}
+iframe{border:0;width:100%;height:calc(100% - 48px);display:block}</style></head>
+<body><div class="bar"><b>📄 ${n}</b><a href="${url}" download="${n}">⬇️ Salva PDF</a></div>
+<iframe src="${url}" title="${n}"></iframe></body></html>`);
+  w.document.close();
+};
+
+/** Web: su telefono condivide il file; su computer lo apre in una nuova scheda (salvi/stampi/condividi tu). */
+export const shareOrDownloadPdfBlob = async (blob: Blob, fileName: string, title: string, tab?: Window | null) => {
   const name = `${safeName(fileName)}.pdf`;
   const file = new File([blob], name, { type: 'application/pdf' });
   const nav = navigator as any;
-  const isTouch = typeof window !== 'undefined' && ('ontouchstart' in window || nav.maxTouchPoints > 0);
-  if (isTouch && nav.canShare && nav.canShare({ files: [file] })) {
+  if (isTouchDevice() && nav.canShare && nav.canShare({ files: [file] })) {
     try {
       await nav.share({ files: [file], title });
       return;
@@ -130,6 +166,12 @@ export const shareOrDownloadPdfBlob = async (blob: Blob, fileName: string, title
     }
   }
   const url = URL.createObjectURL(blob);
+  const w = tab && !tab.closed ? tab : (!isTouchDevice() ? preOpenPdfTab() : null);
+  if (w) {
+    showPdfInTab(w, url, name);
+    return;
+  }
+  // Scheda bloccata dal browser (o telefono senza condivisione): scarico il file
   const a = document.createElement('a');
   a.href = url; a.download = name;
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
@@ -139,8 +181,14 @@ export const shareOrDownloadPdfBlob = async (blob: Blob, fileName: string, title
 /** HTML → file PDF condivisibile, su web e mobile. */
 export const saveHtmlAsPdf = async (html: string, fileName: string, title = 'Documento') => {
   if (Platform.OS === 'web') {
-    const blob = await htmlToPdfBlob(html);
-    await shareOrDownloadPdfBlob(blob, fileName, title);
+    const tab = preOpenPdfTab();
+    try {
+      const blob = await htmlToPdfBlob(html);
+      await shareOrDownloadPdfBlob(blob, fileName, title, tab);
+    } catch (e) {
+      tab?.close();
+      throw e;
+    }
     return;
   }
   const Print = await import('expo-print');
