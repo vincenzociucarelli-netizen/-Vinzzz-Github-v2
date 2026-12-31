@@ -6,7 +6,7 @@
  * Segue lo stesso pattern print di fipavPresencesReport.ts
  * (window.open + print su web, expo-print su mobile).
  */
-import { Platform } from 'react-native';
+import { saveHtmlAsPdf } from './htmlPdf';
 
 export interface MatchRow {
   squadra: string;
@@ -132,34 +132,6 @@ export const generateMatchCalendarHTML = (d: MatchCalendarPDFData): string => {
 export const downloadMatchCalendarPDF = async (d: MatchCalendarPDFData) =>
   printHtmlDocument(generateMatchCalendarHTML(d), d.fileName, 'Calendario Gare');
 
-// Stampa/condivide un documento HTML come PDF (web: finestra di stampa; mobile: expo-print)
-export const printHtmlDocument = async (html: string, fileName: string, dialogTitle: string) => {
-  if (Platform.OS === 'web') {
-    const w = window.open('', '_blank');
-    if (w) {
-      w.document.write(html);
-      w.document.close();
-      w.onload = () => { w.print(); };
-    } else {
-      const blob = new Blob([html], { type: 'text/html' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url; a.download = `${fileName}.html`;
-      document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    }
-  } else {
-    const Print = await import('expo-print');
-    const Sharing = await import('expo-sharing');
-    try {
-      const { uri } = await Print.printToFileAsync({ html });
-      if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle, UTI: 'com.adobe.pdf' });
-      } else {
-        await Print.printAsync({ html });
-      }
-    } catch {
-      await Print.printAsync({ html });
-    }
-  }
-};
+// Documento HTML → vero file PDF da condividere/scaricare (niente finestra di stampa)
+export const printHtmlDocument = async (html: string, fileName: string, dialogTitle: string) =>
+  saveHtmlAsPdf(html, fileName, dialogTitle);

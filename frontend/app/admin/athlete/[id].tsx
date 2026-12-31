@@ -33,7 +33,6 @@ import { format } from 'date-fns';
 import { getCurrentSeasonStart, getCurrentSeasonName } from '../../../src/utils/season';
 import { it } from 'date-fns/locale';
 import * as ImagePicker from 'expo-image-picker';
-import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { downloadFiscalReceipt, ReceiptData } from '../../../src/utils/fiscalReceipt';
 import CodiceFiscale from 'codice-fiscale-js';
@@ -45,6 +44,7 @@ import { COUNTRIES, DEFAULT_COUNTRY } from '../../../src/constants/countries';
 
 import { formatCurrency, formatAmount } from '../../../src/utils/formatCurrency';
 import { computeInpsWithholding } from '../../../src/utils/inpsWithholding';
+import { saveHtmlAsPdf } from '../../../src/utils/htmlPdf';
 
 // Sub-component: Shows parents with their data password status and reset buttons
 function ParentsPasswordSection({ athleteId, athleteName, token }: { athleteId: string; athleteName: string; token: any }) {
@@ -1843,59 +1843,7 @@ export default function AdminAthleteDetail() {
 
         const filename = `Attestato_Versamento_${(athlete as any).last_name || 'Atleta'}_${(athlete as any).first_name || ''}.html`;
 
-        if (action === 'print') {
-          if (Platform.OS === 'web') {
-            const printWindow = window.open('', '_blank');
-            if (printWindow) {
-              printWindow.document.write(simpleReceiptHtml);
-              printWindow.document.close();
-              printWindow.onload = () => {
-                printWindow.focus();
-                printWindow.print();
-              };
-            }
-          }
-        } else {
-          // Share/Download
-          if (Platform.OS === 'web') {
-            // Try Web Share API first
-            if (navigator.share) {
-              try {
-                const blob = new Blob([simpleReceiptHtml], { type: 'text/html' });
-                const file = new File([blob], filename, { type: 'text/html' });
-                await navigator.share({
-                  title: `Attestato di Versamento ${(athlete as any).last_name} ${(athlete as any).first_name}`,
-                  text: `Attestato di Versamento per ${(athlete as any).last_name} ${(athlete as any).first_name}`,
-                  files: [file]
-                });
-              } catch (shareError: any) {
-                // Fallback to download if share fails or is cancelled
-                if (shareError.name !== 'AbortError') {
-                  const blob = new Blob([simpleReceiptHtml], { type: 'text/html;charset=utf-8' });
-                  const url = URL.createObjectURL(blob);
-                  const link = document.createElement('a');
-                  link.href = url;
-                  link.download = filename;
-                  document.body.appendChild(link);
-                  link.click();
-                  document.body.removeChild(link);
-                  setTimeout(() => URL.revokeObjectURL(url), 100);
-                }
-              }
-            } else {
-              // Fallback for browsers without Web Share API
-              const blob = new Blob([simpleReceiptHtml], { type: 'text/html;charset=utf-8' });
-              const url = URL.createObjectURL(blob);
-              const link = document.createElement('a');
-              link.href = url;
-              link.download = filename;
-              document.body.appendChild(link);
-              link.click();
-              document.body.removeChild(link);
-              setTimeout(() => URL.revokeObjectURL(url), 100);
-            }
-          }
-        }
+        await saveHtmlAsPdf(simpleReceiptHtml, filename.replace(/\.html$/, ''), 'Attestato di Versamento');
         return;
       }
 
@@ -1955,56 +1903,7 @@ export default function AdminAthleteDetail() {
       const html = generateReceiptHTML(receiptData);
       const filename = `Attestato_${(athlete as any).last_name || 'Atleta'}_${(athlete as any).first_name || ''}_${season.replace('/', '-')}.pdf`;
 
-      if (action === 'print') {
-        // Print action
-        if (Platform.OS === 'web') {
-          const printWindow = window.open('', '_blank');
-          if (printWindow) {
-            printWindow.document.write(html);
-            printWindow.document.close();
-            printWindow.onload = () => {
-              printWindow.focus();
-              printWindow.print();
-            };
-          } else {
-            showAlert('Errore', 'Popup bloccato. Abilita i popup per stampare.');
-          }
-        } else {
-          await Print.printAsync({ html });
-        }
-      } else {
-        // Share action - download HTML file directly
-        if (Platform.OS === 'web') {
-          try {
-            // Create blob and download HTML file directly
-            const blob = new Blob([html], { type: 'text/html' });
-            const url = URL.createObjectURL(blob);
-            const link = document.createElement('a');
-            link.href = url;
-            link.download = `Attestato_${(athlete as any).last_name || 'Atleta'}_${(athlete as any).first_name || ''}_${season.replace('/', '-')}.html`;
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            URL.revokeObjectURL(url);
-            showAlert('Download completato', 'Il file HTML è stato scaricato. Aprilo per visualizzare o stampare.');
-          } catch (e) {
-            console.error('Share error:', e);
-            showAlert('Errore', 'Impossibile scaricare il documento');
-          }
-        } else {
-          // Mobile: generate PDF and share
-          const { uri } = await Print.printToFileAsync({ html });
-          if (await Sharing.isAvailableAsync()) {
-            await Sharing.shareAsync(uri, {
-              mimeType: 'application/pdf',
-              dialogTitle: 'Attestato di Versamento',
-              UTI: 'com.adobe.pdf',
-            });
-          } else {
-            showAlert('Errore', 'Condivisione non disponibile');
-          }
-        }
-      }
+      await saveHtmlAsPdf(html, filename, 'Attestato di Versamento');
     } catch (error) {
       console.error('Error generating payment statement:', error);
       showAlert('Errore', 'Impossibile generare l\'attestato di versamento');
@@ -2126,23 +2025,7 @@ export default function AdminAthleteDetail() {
         </html>
       `;
       
-      // On web, open print dialog directly
-      if (Platform.OS === 'web') {
-        const printWindow = window.open('', '_blank');
-        if (printWindow) {
-          printWindow.document.write(html);
-          printWindow.document.close();
-          printWindow.onload = () => {
-            printWindow.focus();
-            printWindow.print();
-          };
-        } else {
-          showAlert('Errore', 'Popup bloccato. Abilita i popup per stampare.');
-        }
-      } else {
-        // Mobile: use expo-print
-        await Print.printAsync({ html });
-      }
+      await saveHtmlAsPdf(html, `QR_${(athlete as any).last_name || 'atleta'}_${(athlete as any).first_name || ''}`, 'QR Code Atleta');
     } catch (error) {
       console.error('Errore stampa:', error);
       showAlert('Errore', 'Impossibile stampare il QR code. Riprova.');

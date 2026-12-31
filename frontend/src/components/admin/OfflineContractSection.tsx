@@ -84,7 +84,7 @@ export default function OfflineContractSection({ user, onSaved }: { user: any; o
       <Text style={styles.label}>Ore settimanali massime (facoltative, max 24)</Text>
       <TextInput testID="offline-contract-hours" value={hours} onChangeText={setHours} keyboardType="numeric" placeholder="es. 10" style={styles.input} />
       <TouchableOpacity testID="offline-contract-print" onPress={print} disabled={!!busy} style={[styles.btn, !!busy && styles.dim]}>
-        {busy === 'print' ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>🖨️ Stampa accordo da firmare</Text>}
+        {busy === 'print' ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>📄 PDF accordo da firmare</Text>}
       </TouchableOpacity>
 
       <Text style={[styles.label, { marginTop: 12 }]}>Data della firma (gg/mm/aaaa)</Text>

@@ -3,19 +3,14 @@
  */
 import { Platform } from 'react-native';
 
-// Apre (web) o condivide (mobile) un PDF ricevuto in base64 dal backend
+// Scarica/condivide (web) o condivide (mobile) un PDF ricevuto in base64 dal backend
 export const openPdfBase64 = async (b64: string, fileName: string) => {
   if (Platform.OS === 'web') {
     const bin = atob(b64);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-    const w = window.open(url, '_blank');
-    if (!w) {
-      const a = document.createElement('a');
-      a.href = url; a.download = fileName;
-      document.body.appendChild(a); a.click(); document.body.removeChild(a);
-    }
+    const { shareOrDownloadPdfBlob } = await import('./htmlPdf');
+    await shareOrDownloadPdfBlob(new Blob([bytes], { type: 'application/pdf' }), fileName, fileName);
     return;
   }
   const { File, Paths } = await import('expo-file-system');

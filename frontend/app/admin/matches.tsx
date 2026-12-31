@@ -1509,8 +1509,8 @@ export default function AdminMatches() {
       )}
       {teamFilter !== 'all' && (
         <TouchableOpacity onPress={printTeamCalendar} disabled={printingTeam} style={styles.teamPrintBtn} testID="team-print-btn">
-          {printingTeam ? <ActivityIndicator color="#fff" size="small" /> : <Ionicons name="print-outline" size={18} color="#fff" />}
-          <Text style={styles.teamPrintText}>Stampa calendario {teams.find(t => t.id === teamFilter)?.name || ''} (PDF)</Text>
+          {printingTeam ? <ActivityIndicator color="#fff" size="small" /> : <Ionicons name="document-outline" size={18} color="#fff" />}
+          <Text style={styles.teamPrintText}>PDF calendario {teams.find(t => t.id === teamFilter)?.name || ''}</Text>
         </TouchableOpacity>
       )}
 
@@ -2402,8 +2402,8 @@ const styles = StyleSheet.create({
     gap: 8,
     backgroundColor: '#f5f5f5',
   },
-  teamFilterBar: { flexGrow: 0, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#eee' },
-  teamFilterContent: { paddingHorizontal: 12, paddingVertical: 8, gap: 8 },
+  teamFilterBar: { flexGrow: 0, flexShrink: 0, minHeight: 52, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#eee' },
+  teamFilterContent: { paddingHorizontal: 12, paddingVertical: 8, gap: 8, alignItems: 'center' },
   teamChip: { minHeight: 36, paddingHorizontal: 14, borderRadius: 18, borderWidth: 1, borderColor: '#DDD', backgroundColor: '#fff', justifyContent: 'center' },
   teamChipOn: { backgroundColor: '#007AFF', borderColor: '#007AFF' },
   teamChipText: { fontSize: 13, color: '#555', fontWeight: '600' },

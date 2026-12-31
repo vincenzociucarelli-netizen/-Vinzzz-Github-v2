@@ -113,7 +113,7 @@ export default function OfflineReceiptsSection({ user }: { user: any }) {
               <Text style={styles.label}>Compensi da altre associazioni nel mese (€, facoltativo)</Text>
               <TextInput value={external} onChangeText={setExternal} keyboardType="decimal-pad" placeholder="0" style={styles.input} testID="offline-receipt-external" />
               <TouchableOpacity onPress={print} disabled={!!busy} style={[styles.btn, !!busy && styles.dim]} testID="offline-receipt-print">
-                {busy === 'print' ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>🖨️ Stampa quietanza di {MONTHS[next.month]}</Text>}
+                {busy === 'print' ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>📄 PDF quietanza di {MONTHS[next.month]}</Text>}
               </TouchableOpacity>
               <Text style={[styles.label, { marginTop: 12 }]}>Data della firma (gg/mm/aaaa)</Text>
               <TextInput value={date} onChangeText={setDate} placeholder="gg/mm/aaaa" style={styles.input} testID="offline-receipt-date" />

@@ -13,7 +13,7 @@
  * lo possono comunque usare (i dati sono gli stessi in tutto il D.M. 18.2.82) ma
  * potrebbero volere un template regionale diverso in futuro.
  */
-import { Platform } from 'react-native';
+import { saveHtmlAsPdf } from './htmlPdf';
 
 interface AthleteLike {
   first_name?: string;
@@ -445,43 +445,5 @@ export const downloadMedicalVisitRequest = async (data: MedicalVisitRequestData,
   const defaultFilename = `Richiesta_visita_medico_sportiva_${lastName}_${firstName}.pdf`;
   const finalFilename = filename || defaultFilename;
 
-  if (Platform.OS === 'web') {
-    const printWindow = window.open('', '_blank');
-    if (printWindow) {
-      printWindow.document.write(html);
-      printWindow.document.close();
-      printWindow.onload = () => {
-        printWindow.print();
-      };
-    } else {
-      const blob = new Blob([html], { type: 'text/html' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = finalFilename.replace('.pdf', '.html');
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-    }
-  } else {
-    const Print = await import('expo-print');
-    const Sharing = await import('expo-sharing');
-    try {
-      const { uri } = await Print.printToFileAsync({ html });
-      const isAvailable = await Sharing.isAvailableAsync();
-      if (isAvailable) {
-        await Sharing.shareAsync(uri, {
-          mimeType: 'application/pdf',
-          dialogTitle: 'Richiesta Visita Medico-Sportiva',
-          UTI: 'com.adobe.pdf',
-        });
-      } else {
-        await Print.printAsync({ html });
-      }
-    } catch (error) {
-      console.error('Error generating medical visit request PDF:', error);
-      await Print.printAsync({ html });
-    }
-  }
+  await saveHtmlAsPdf(html, finalFilename, 'Richiesta Visita Medico-Sportiva');
 };

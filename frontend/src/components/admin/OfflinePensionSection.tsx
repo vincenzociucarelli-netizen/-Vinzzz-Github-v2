@@ -93,7 +93,7 @@ export default function OfflinePensionSection({ user }: { user: any }) {
       <Text style={styles.small}>A e B possono essere scelte insieme; C e D da sole. Se non selezioni nulla il modulo si stampa con le caselle vuote.</Text>
       <TextInput value={note} onChangeText={setNote} placeholder="Precisazioni (facoltative)" style={styles.input} testID="offline-pension-note" />
       <TouchableOpacity onPress={print} disabled={!!busy} style={[styles.btn, !!busy && styles.dim]} testID="offline-pension-print">
-        {busy === 'print' ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>🖨️ Stampa modulo da firmare</Text>}
+        {busy === 'print' ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>📄 PDF modulo da firmare</Text>}
       </TouchableOpacity>
       <Text style={[styles.label, { marginTop: 12 }]}>Data della firma (gg/mm/aaaa)</Text>
       <TextInput value={date} onChangeText={setDate} placeholder="gg/mm/aaaa" style={styles.input} testID="offline-pension-date" />

@@ -1,5 +1,5 @@
 // Fiscal Receipt Generation - Uses expo-print for PDF generation
-import { Platform } from 'react-native';
+import { saveHtmlAsPdf } from './htmlPdf';
 
 interface PaymentData {
   date: string;
@@ -311,53 +311,6 @@ export const downloadFiscalReceipt = async (data: ReceiptData, filename?: string
   const defaultFilename = `Ricevuta_${data.athlete.last_name}_${data.athlete.first_name}_${data.season.replace('/', '-')}.pdf`;
   const finalFilename = filename || defaultFilename;
   
-  if (Platform.OS === 'web') {
-    // On web: open HTML in new window and trigger print dialog
-    const printWindow = window.open('', '_blank');
-    if (printWindow) {
-      printWindow.document.write(html);
-      printWindow.document.close();
-      printWindow.onload = () => {
-        printWindow.print();
-      };
-    } else {
-      // Fallback: download as HTML file
-      const blob = new Blob([html], { type: 'text/html' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = finalFilename.replace('.pdf', '.html');
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-    }
-  } else {
-    // On mobile: use expo-print to generate PDF and share
-    const Print = await import('expo-print');
-    const Sharing = await import('expo-sharing');
-    
-    try {
-      // Generate PDF from HTML
-      const { uri } = await Print.printToFileAsync({ html });
-      
-      // Check if sharing is available
-      const isAvailable = await Sharing.isAvailableAsync();
-      if (isAvailable) {
-        await Sharing.shareAsync(uri, {
-          mimeType: 'application/pdf',
-          dialogTitle: 'Ricevuta Fiscale',
-          UTI: 'com.adobe.pdf',
-        });
-      } else {
-        // Fallback: just print
-        await Print.printAsync({ html });
-      }
-    } catch (error) {
-      console.error('Error generating PDF:', error);
-      // Fallback to print dialog
-      await Print.printAsync({ html });
-    }
-  }
+  await saveHtmlAsPdf(html, finalFilename, 'Ricevuta Fiscale');
 };
 // Modified Sat Feb 14 08:05:25 UTC 2026

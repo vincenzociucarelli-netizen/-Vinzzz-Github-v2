@@ -4,6 +4,7 @@
  * - Riepilogo annuale per persona (lordo, netto, pagato)
  */
 import { Platform } from 'react-native';
+import { saveHtmlAsPdf } from './htmlPdf';
 
 const eur = (n: any): string => `€${Number(n || 0).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const esc = (v: any): string => {
@@ -40,21 +41,8 @@ export const downloadTextFile = async (filename: string, content: string, mime =
 };
 
 /** Stampa/condividi un documento HTML come PDF, cross-platform. */
-export const printHTMLtoPDF = async (html: string, title = 'Documento') => {
-  if (Platform.OS === 'web') {
-    const w = window.open('', '_blank');
-    if (w) { w.document.write(html); w.document.close(); w.onload = () => w.print(); }
-  } else {
-    const Print = await import('expo-print');
-    const Sharing = await import('expo-sharing');
-    try {
-      const { uri } = await Print.printToFileAsync({ html });
-      if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: title, UTI: 'com.adobe.pdf' });
-      } else { await Print.printAsync({ html }); }
-    } catch { await Print.printAsync({ html }); }
-  }
-};
+export const printHTMLtoPDF = async (html: string, title = 'Documento') =>
+  saveHtmlAsPdf(html, title.replace(/\s+/g, '_'), title);
 
 // ─────────────────────── RIEPILOGO MENSILE (netti) ───────────────────────
 export interface MonthlyRow {

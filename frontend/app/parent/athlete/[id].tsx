@@ -17,7 +17,6 @@ import {
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system/legacy';
-import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { captureRef } from 'react-native-view-shot';
 import { Picker } from '@react-native-picker/picker';
@@ -40,6 +39,7 @@ import { formatCurrency, formatAmount } from '../../../src/utils/formatCurrency'
 import AthleteMatchesCard from '../../../src/components/AthleteMatchesCard';
 import ConvocationNotice from '../../../src/components/ConvocationNotice';
 import { AdminCoachCommitments } from '../../../src/components/admin/AdminCoachCommitments';
+import { saveHtmlAsPdf } from '../../../src/utils/htmlPdf';
 
 // --- Certificate Date Form Component ---
 function CertificateDateForm({ athleteId, certificate, onSaved }: { athleteId?: string, certificate: any, onSaved: () => void }) {
@@ -1027,23 +1027,7 @@ export default function AthleteDetail() {
         </html>
       `;
       
-      // On web, open print dialog directly
-      if (Platform.OS === 'web') {
-        const printWindow = window.open('', '_blank');
-        if (printWindow) {
-          printWindow.document.write(html);
-          printWindow.document.close();
-          printWindow.onload = () => {
-            printWindow.focus();
-            printWindow.print();
-          };
-        } else {
-          Alert.alert('Errore', 'Popup bloccato. Abilita i popup per stampare.');
-        }
-      } else {
-        // Mobile: use expo-print
-        await Print.printAsync({ html });
-      }
+      await saveHtmlAsPdf(html, `QR_${athlete.last_name || 'atleta'}_${athlete.first_name || ''}`, 'QR Code Atleta');
     } catch (error) {
       console.error('Errore stampa:', error);
       Alert.alert('Errore', 'Impossibile stampare il QR code. Riprova.');
@@ -1242,18 +1226,7 @@ export default function AthleteDetail() {
         </html>
       `;
 
-      if (Platform.OS === 'web') {
-        // Web: open in new window and print
-        const printWindow = window.open('', '_blank');
-        if (printWindow) {
-          printWindow.document.write(html);
-          printWindow.document.close();
-          printWindow.onload = () => printWindow.print();
-        }
-      } else {
-        // Mobile: use expo-print
-        await Print.printAsync({ html });
-      }
+      await saveHtmlAsPdf(html, `Certificato_medico_${(athlete?.full_name || 'atleta').replace(/\s+/g, '_')}`, 'Certificato Medico');
     } catch (error) {
       console.error('Errore stampa certificato:', error);
       Alert.alert('Errore', 'Impossibile stampare il certificato. Riprova.');

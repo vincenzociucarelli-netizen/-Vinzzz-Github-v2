@@ -4,6 +4,7 @@
  * del periodo (soglia €5.000 evidenziata) e riepilogo importi da versare + totale.
  */
 import { Platform } from 'react-native';
+import { saveHtmlAsPdf } from './htmlPdf';
 
 export interface FascicoloReceipt {
   year: number; month: number; month_name: string;
@@ -128,19 +129,7 @@ export const generateFascicoloHTML = (d: FascicoloData): string => {
 
 export const downloadFascicoloPDF = async (d: FascicoloData) => {
   const html = generateFascicoloHTML(d);
-  if (Platform.OS === 'web') {
-    const w = window.open('', '_blank');
-    if (w) { w.document.write(html); w.document.close(); w.onload = () => w.print(); }
-  } else {
-    const Print = await import('expo-print');
-    const Sharing = await import('expo-sharing');
-    try {
-      const { uri } = await Print.printToFileAsync({ html });
-      if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: 'Fascicolo', UTI: 'com.adobe.pdf' });
-      } else { await Print.printAsync({ html }); }
-    } catch { await Print.printAsync({ html }); }
-  }
+  await saveHtmlAsPdf(html, 'Fascicolo_compensi', 'Fascicolo');
 };
 
 /** Genera il PDF e ne restituisce il base64 (solo mobile). Su web ritorna null. */

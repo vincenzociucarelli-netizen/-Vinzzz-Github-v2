@@ -4,7 +4,7 @@
  * utile in caso di controlli federali. Segue lo stesso pattern print di
  * medicalVisitRequest.ts (window.open + print su web, expo-print su mobile).
  */
-import { Platform } from 'react-native';
+import { saveHtmlAsPdf } from './htmlPdf';
 
 export interface FipavPresenceRow {
   date: string; // YYYY-MM-DD
@@ -151,32 +151,5 @@ export const generateFipavPresencesHTML = (d: FipavReportData): string => {
 export const downloadFipavPresencesReport = async (d: FipavReportData) => {
   const html = generateFipavPresencesHTML(d);
   const safeName = (d.athleteName || 'atleta').replace(/\s+/g, '_');
-  if (Platform.OS === 'web') {
-    const w = window.open('', '_blank');
-    if (w) {
-      w.document.write(html);
-      w.document.close();
-      w.onload = () => { w.print(); };
-    } else {
-      const blob = new Blob([html], { type: 'text/html' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url; a.download = `Presenze_FIPAV_${safeName}.html`;
-      document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    }
-  } else {
-    const Print = await import('expo-print');
-    const Sharing = await import('expo-sharing');
-    try {
-      const { uri } = await Print.printToFileAsync({ html });
-      if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: 'Riepilogo Presenze FIPAV', UTI: 'com.adobe.pdf' });
-      } else {
-        await Print.printAsync({ html });
-      }
-    } catch (e) {
-      await Print.printAsync({ html });
-    }
-  }
+  await saveHtmlAsPdf(html, `Presenze_FIPAV_${safeName}`, 'Riepilogo Presenze FIPAV');
 };
