@@ -7,15 +7,16 @@ import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator,
 import * as DocumentPicker from 'expo-document-picker';
 import api from '../../services/api';
 import { openPdfBase64, readPickedFileBase64 } from '../../utils/pdfBase64';
+import { isoToIt, itToIso, todayIt } from '../../utils/itDate';
 
 const notify = (title: string, msg: string) => (Platform.OS === 'web' ? window.alert(msg) : Alert.alert(title, msg));
 const errMsg = (e: any, fb: string) => e?.response?.data?.detail || fb;
-const fmtIt = (v?: string) => (v ? String(v).slice(0, 10).split('-').reverse().join('/') : '');
+
 
 export default function OfflineContractSection({ user, onSaved }: { user: any; onSaved: () => void }) {
   const [task, setTask] = useState('');
   const [hours, setHours] = useState('');
-  const [signedDate, setSignedDate] = useState(new Date().toISOString().slice(0, 10));
+  const [signedDate, setSignedDate] = useState(todayIt());
   const [scan, setScan] = useState<{ name: string; b64: string } | null>(null);
   const [busy, setBusy] = useState<'' | 'print' | 'save' | 'open'>('');
   const signedAt: string | undefined = user?.paper_contract_signed_at;
@@ -40,11 +41,12 @@ export default function OfflineContractSection({ user, onSaved }: { user: any; o
   };
 
   const save = async () => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(signedDate)) return notify('Data non valida', 'Usa il formato AAAA-MM-GG');
+    const iso = itToIso(signedDate);
+    if (!iso) return notify('Data non valida', 'Usa il formato gg/mm/aaaa');
     if (!scan) return notify('Scansione mancante', 'Allega la scansione o la foto dell\'accordo firmato');
     setBusy('save');
     try {
-      await api.post(`/admin/offline-workers/${user.id}/contract-signed`, { signed_date: signedDate, scan_base64: scan.b64, scan_filename: scan.name });
+      await api.post(`/admin/offline-workers/${user.id}/contract-signed`, { signed_date: iso, scan_base64: scan.b64, scan_filename: scan.name });
       setScan(null);
       notify('Registrato', 'Accordo firmato registrato');
       onSaved();
@@ -72,7 +74,7 @@ export default function OfflineContractSection({ user, onSaved }: { user: any; o
       <Text style={styles.title}>🖋️ Accordo di collaborazione su carta</Text>
       {signedAt ? (
         <TouchableOpacity testID="offline-contract-open" onPress={openSigned} style={styles.signedBadge}>
-          {busy === 'open' ? <ActivityIndicator color="#1B5E20" /> : <Text style={styles.signedText}>✅ Firmato il {fmtIt(signedAt)} · Apri scansione</Text>}
+          {busy === 'open' ? <ActivityIndicator color="#1B5E20" /> : <Text style={styles.signedText}>✅ Firmato il {isoToIt(signedAt)} · Apri scansione</Text>}
         </TouchableOpacity>
       ) : (
         <Text style={styles.hint}>Non ancora firmato. Stampa l&apos;accordo precompilato con anagrafica, durata, compenso e IBAN della scheda, fallo firmare a penna e registra la scansione.</Text>
@@ -85,7 +87,7 @@ export default function OfflineContractSection({ user, onSaved }: { user: any; o
         {busy === 'print' ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>🖨️ Stampa accordo da firmare</Text>}
       </TouchableOpacity>
 
-      <Text style={[styles.label, { marginTop: 12 }]}>Data della firma (AAAA-MM-GG)</Text>
+      <Text style={[styles.label, { marginTop: 12 }]}>Data della firma (gg/mm/aaaa)</Text>
       <TextInput testID="offline-contract-date" value={signedDate} onChangeText={setSignedDate} style={styles.input} />
       <TouchableOpacity testID="offline-contract-pick" onPress={pick} style={styles.btnOutline}>
         <Text style={styles.btnOutlineText} numberOfLines={1}>{scan ? `📎 ${scan.name}` : '📎 Allega scansione firmata (PDF o foto)'}</Text>

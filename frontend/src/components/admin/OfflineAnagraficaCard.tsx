@@ -6,12 +6,15 @@ import React, { useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, Alert, Platform } from 'react-native';
 import api from '../../services/api';
 import OfflineContractSection from './OfflineContractSection';
+import OfflinePensionSection from './OfflinePensionSection';
+import OfflineReceiptsSection from './OfflineReceiptsSection';
+import { isoToIt, itToIso } from '../../utils/itDate';
 
 const FIELDS: [string, string][] = [
   ['last_name', 'Cognome'],
   ['first_name', 'Nome'],
   ['fiscal_code', 'Codice fiscale'],
-  ['date_of_birth', 'Data di nascita (AAAA-MM-GG)'],
+  ['date_of_birth', 'Data di nascita (gg/mm/aaaa)'],
   ['place_of_birth', 'Comune di nascita'],
   ['province_of_birth', 'Provincia di nascita (sigla, EE se estero)'],
   ['country_of_birth', 'Stato di nascita'],
@@ -29,7 +32,7 @@ const toForm = (u: any) => {
   const f: Record<string, string> = {};
   FIELDS.forEach(([k]) => {
     const v = u?.[k];
-    f[k] = v ? (k === 'date_of_birth' ? String(v).slice(0, 10) : String(v)) : '';
+    f[k] = v ? (k === 'date_of_birth' ? isoToIt(String(v)) : String(v)) : '';
   });
   if (!f.country_of_birth) f.country_of_birth = 'Italia';
   if (!f.nationality) f.nationality = 'Italiana';
@@ -42,8 +45,10 @@ export default function OfflineAnagraficaCard({ user, onSaved }: { user: any; on
   if (!user?.offline_account) return null;
 
   const save = async () => {
-    if (form.date_of_birth && !/^\d{4}-\d{2}-\d{2}$/.test(form.date_of_birth)) {
-      Alert.alert('Data non valida', 'Usa il formato AAAA-MM-GG');
+    const dob = form.date_of_birth.trim() ? itToIso(form.date_of_birth) : '';
+    if (dob === null) {
+      const msg = 'Data di nascita non valida: usa il formato gg/mm/aaaa (es. 25/03/1980)';
+      if (Platform.OS === 'web') window.alert(msg); else Alert.alert('Data non valida', msg);
       return;
     }
     setSaving(true);
@@ -51,7 +56,7 @@ export default function OfflineAnagraficaCard({ user, onSaved }: { user: any; on
       const payload: Record<string, string> = {};
       Object.entries(form).forEach(([k, v]) => { payload[k] = ['fiscal_code', 'iban', 'province', 'province_of_birth', 'first_name', 'last_name'].includes(k) ? v.trim().toUpperCase() : v.trim(); });
       payload.full_name = `${payload.last_name} ${payload.first_name}`.trim();
-      if (!payload.date_of_birth) delete payload.date_of_birth;
+      if (dob) payload.date_of_birth = dob; else delete payload.date_of_birth;
       await api.patch(`/users/${user.id}`, payload);
       const msg = 'Anagrafica salvata';
       if (Platform.OS === 'web') window.alert(msg); else Alert.alert('Salvato', msg);
@@ -67,7 +72,7 @@ export default function OfflineAnagraficaCard({ user, onSaved }: { user: any; on
     <View style={styles.card} testID="offline-anagrafica-card">
       <Text style={styles.title}>📝 Anagrafica fornita dal lavoratore (senza app)</Text>
       <Text style={styles.hint}>
-        Inserisci i dati che il lavoratore ti ha fornito e firmato. Il compenso impostato in questa scheda vale come accettato. Le quietanze si stampano e si registrano su carta da Gestione Quietanze.
+        Inserisci i dati che il lavoratore ti ha fornito e firmato. Il compenso impostato in questa scheda vale come accettato. Qui sotto stampi la dichiarazione previdenziale, l&apos;accordo e le quietanze del mese da far firmare, e ricarichi le scansioni firmate.
       </Text>
       {FIELDS.map(([k, label]) => (
         <View key={k} style={{ marginBottom: 8 }}>
@@ -77,6 +82,8 @@ export default function OfflineAnagraficaCard({ user, onSaved }: { user: any; on
             value={form[k]}
             onChangeText={(t) => setForm(f => ({ ...f, [k]: t }))}
             autoCapitalize={['iban', 'fiscal_code', 'province', 'province_of_birth'].includes(k) ? 'characters' : 'words'}
+            placeholder={k === 'date_of_birth' ? 'gg/mm/aaaa' : undefined}
+            keyboardType={k === 'date_of_birth' ? 'numbers-and-punctuation' : 'default'}
             style={styles.input}
           />
         </View>
@@ -84,7 +91,9 @@ export default function OfflineAnagraficaCard({ user, onSaved }: { user: any; on
       <TouchableOpacity testID="offline-ana-save" onPress={save} disabled={saving} style={[styles.btn, saving && { opacity: 0.6 }]}>
         {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>Salva anagrafica</Text>}
       </TouchableOpacity>
+      <OfflinePensionSection user={user} />
       <OfflineContractSection user={user} onSaved={onSaved} />
+      <OfflineReceiptsSection user={user} />
     </View>
   );
 }

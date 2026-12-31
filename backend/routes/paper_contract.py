@@ -6,7 +6,7 @@ firmare a penna e poi registra la scansione firmata in `signed_documents`.
 import io
 import base64
 from datetime import datetime
-from typing import Optional
+from typing import Optional, List
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -56,6 +56,20 @@ def _months(start, end) -> int:
     if not s or not e or e < s:
         return 0
     return (e.year - s.year) * 12 + e.month - s.month + 1
+
+
+def _scan_to_pdf(scan_b64: str) -> bytes:
+    """Scansione caricata (PDF o immagine) → bytes PDF (le immagini vengono incapsulate in A4)."""
+    raw = base64.b64decode(scan_b64.split(",")[-1])
+    if raw[:4] == b"%PDF":
+        return raw
+    from reportlab.lib.utils import ImageReader
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=A4)
+    W, H = A4
+    c.drawImage(ImageReader(io.BytesIO(raw)), 1 * cm, 1 * cm, width=W - 2 * cm, height=H - 2 * cm, preserveAspectRatio=True, mask="auto")
+    c.save()
+    return buf.getvalue()
 
 
 async def _load(user_id: str, current_user: dict):
@@ -238,17 +252,7 @@ async def offline_contract_signed(user_id: str, body: ContractSignedRequest, cur
         raise HTTPException(status_code=400, detail="Data firma non valida (AAAA-MM-GG)")
     if not body.scan_base64:
         raise HTTPException(status_code=400, detail="Allega la scansione dell'accordo firmato")
-    raw = base64.b64decode(body.scan_base64.split(",")[-1])
-    is_pdf = raw[:4] == b"%PDF"
-    if not is_pdf:
-        # immagine → la incapsulo in un PDF A4
-        from reportlab.lib.utils import ImageReader
-        buf = io.BytesIO()
-        c = canvas.Canvas(buf, pagesize=A4)
-        W, H = A4
-        c.drawImage(ImageReader(io.BytesIO(raw)), 1 * cm, 1 * cm, width=W - 2 * cm, height=H - 2 * cm, preserveAspectRatio=True, mask="auto")
-        c.save()
-        raw = buf.getvalue()
+    raw = _scan_to_pdf(body.scan_base64)
     name = u.get("full_name") or ""
     doc_id = await store_signed_declaration(
         document_type=DOC_TYPE,
@@ -271,3 +275,143 @@ async def offline_contract_signed_get(user_id: str, current_user=Depends(get_cur
     if not d:
         raise HTTPException(status_code=404, detail="Documento non trovato")
     return d
+
+
+# ─────────────── Dichiarazione posizione previdenziale su carta ───────────────
+class PaperPensionRequest(BaseModel):
+    mode: str                              # "preview" | "register"
+    positions: Optional[List[str]] = None  # A/B (anche insieme), C o D da sole
+    detail_note: Optional[str] = None
+    signed_date: Optional[str] = None      # AAAA-MM-GG (register)
+    scan_base64: Optional[str] = None      # scansione firmata (facoltativa)
+
+
+def _pension_pdf(u: dict, soc: str, positions: List[str], note: str, signed_at: Optional[datetime]) -> bytes:
+    from routes.pension_declarations import PENSION_TEXTS, PENSION_OPTIONS
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=A4)
+    W, H = A4
+    m = 2 * cm
+    mw = W - 2 * m
+    y = H - 2 * cm
+    c.setFont("Helvetica-Bold", 13)
+    c.drawCentredString(W / 2, y, soc[:80])
+    y -= 1 * cm
+    c.setFont("Helvetica-Bold", 14)
+    c.drawCentredString(W / 2, y, PENSION_TEXTS["title"].upper())
+    y -= 1 * cm
+    name = u.get("full_name") or ""
+
+    def para(text, font="Helvetica", size=10, x=m, w=mw, gap=0.25):
+        nonlocal y
+        for ln in _wrap(c, text, font, size, w):
+            c.setFont(font, size)
+            c.drawString(x, y, ln)
+            y -= 0.5 * cm
+        y -= gap * cm
+
+    para(f"Il/La sottoscritto/a {name}, nato/a a {u.get('place_of_birth') or BLANK} il {_fmt(u.get('date_of_birth'))}, "
+         f"C.F. {u.get('fiscal_code') or BLANK}, dichiara la propria posizione previdenziale ai fini della corretta gestione "
+         "amministrativa e contributiva del rapporto di lavoro sportivo con la Società.")
+    para("(barrare la casella: A e B possono essere barrate insieme; C e D vanno barrate da sole)", size=9)
+    for o in PENSION_OPTIONS:
+        c.rect(m, y - 0.1 * cm, 0.4 * cm, 0.4 * cm)
+        if o["code"] in positions:
+            c.setFont("Helvetica-Bold", 12)
+            c.drawString(m + 0.07 * cm, y, "X")
+        para(f"{o['code']}) {o['label']}", x=m + 0.8 * cm, w=mw - 0.8 * cm, gap=0.15)
+        if o.get("example"):
+            para(o["example"], size=8.5, x=m + 0.8 * cm, w=mw - 0.8 * cm, gap=0.2)
+    y -= 0.2 * cm
+    para(f"Precisazioni: {note}" if note else "Precisazioni: ________________________________________________________________")
+    para(PENSION_TEXTS["note"], size=9)
+    para(PENSION_TEXTS["declaration"])
+    y -= 0.6 * cm
+    c.setFont("Helvetica", 10)
+    c.drawString(m, y, f"Data {signed_at.strftime('%d/%m/%Y') if signed_at else '____ / ____ / ________'}")
+    c.drawString(m + mw / 2 + 0.5 * cm, y, "Firma del lavoratore")
+    y -= 1.4 * cm
+    c.line(m + mw / 2 + 0.5 * cm, y, W - m, y)
+    y -= 0.45 * cm
+    c.setFont("Helvetica", 9)
+    c.drawString(m + mw / 2 + 0.5 * cm, y, name)
+    c.save()
+    return buf.getvalue()
+
+
+@router.post("/admin/offline-workers/{user_id}/pension-declaration")
+async def offline_pension_declaration(user_id: str, body: PaperPensionRequest, current_user=Depends(get_current_user)):
+    """Modulo previdenziale su carta per il lavoratore senza app: anteprima da stampare e
+    registrazione (nuova versione append-only, come quelle firmate in app)."""
+    import uuid
+    from routes.pension_declarations import (
+        PENSION_TEXTS, PENSION_TEXT_VERSION, _option, _person_ids, _history_for, _public,
+    )
+    u = await _load(user_id, current_user)
+    if not u.get("offline_account"):
+        raise HTTPException(status_code=400, detail="Disponibile solo per i lavoratori creati dall'admin senza app")
+    positions = [p for p in ("A", "B", "C", "D") if p in (body.positions or [])]
+    if ("C" in positions or "D" in positions) and len(positions) > 1:
+        raise HTTPException(status_code=400, detail="Le opzioni C e D vanno selezionate da sole")
+    note = (body.detail_note or "").strip()
+    sid = u.get("society_id")
+    s = await db.settings.find_one({"type": "society", "society_id": sid} if sid else {"type": "society"}, {"_id": 0, "ragione_sociale": 1, "name": 1}) or {}
+    soc = s.get("ragione_sociale") or s.get("name") or ""
+    last = (u.get("last_name") or "lavoratore").replace(" ", "_")
+    if body.mode == "preview":
+        pdf = _pension_pdf(u, soc, positions, note, None)
+        return {"pdf_base64": base64.b64encode(pdf).decode(), "pdf_filename": f"dichiarazione_previdenziale_{last}.pdf"}
+    if body.mode != "register":
+        raise HTTPException(status_code=400, detail="Modalità non valida")
+    if not positions:
+        raise HTTPException(status_code=400, detail="Seleziona la posizione indicata dal lavoratore sul modulo")
+    try:
+        signed_at = datetime.strptime(body.signed_date or "", "%Y-%m-%d")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Data firma non valida")
+    opts = [_option(c) for c in positions]
+    ids = await _person_ids(u["id"])
+    history = await _history_for(ids)
+    prev = history[0] if history else None
+    now = datetime.utcnow()
+    doc = {
+        "id": str(uuid.uuid4()), "user_id": u["id"], "athlete_id": None, "society_id": sid,
+        "user_full_name": u.get("full_name"), "user_email": u.get("email"), "user_role": u.get("role"),
+        "agreement_id": f"user:{u['id']}:{str(u.get('contract_start_date') or 'n/d')[:10]}",
+        "contract_start_date": u.get("contract_start_date"), "contract_end_date": u.get("contract_end_date"),
+        "monthly_compensation": u.get("monthly_compensation"),
+        "positions": positions, "position": "+".join(positions),
+        "position_label": "  •  ".join(o["label"] for o in opts if o),
+        "position_short": " + ".join(o["short"] for o in opts if o),
+        "detail": None, "detail_note": note or None,
+        "status": "to_verify" if "D" in positions else "signed",
+        "version_number": (prev.get("version_number", 0) + 1) if prev else 1,
+        "previous_declaration_id": prev.get("id") if prev else None,
+        "text_version": PENSION_TEXT_VERSION,
+        "text_snapshot": {"intro": PENSION_TEXTS["intro"], "option": "  •  ".join(o["label"] for o in opts if o),
+                          "note": PENSION_TEXTS["note"], "declaration": PENSION_TEXTS["declaration"]},
+        "signed_by_user_id": current_user["id"],
+        "signed_by_name": f"{u.get('full_name')} (firma su carta, registrata da {current_user.get('full_name') or 'admin'})",
+        "signed_at": signed_at, "created_at": now, "ip": "firma su carta", "user_agent": "firma su carta",
+        "signed_on_paper": True, "signature_base64": None,
+    }
+    await db.pension_declarations.insert_one(doc)
+    upd = {"inps_position_to_verify": True} if "D" in positions else {
+        "inps_insured_elsewhere": ("A" in positions) or ("B" in positions), "inps_position_to_verify": False}
+    await db.users.update_many({"id": {"$in": ids or [u["id"]]}}, {"$set": upd})
+    try:
+        from server import invalidate_auth_cache
+        invalidate_auth_cache(u["id"])
+    except Exception:
+        pass
+    pdf = _scan_to_pdf(body.scan_base64) if body.scan_base64 else _pension_pdf(u, soc, positions, note, signed_at)
+    sd_id = await store_signed_declaration(
+        document_type="pension_declaration",
+        document_title=f"Dichiarazione Posizione Previdenziale v.{doc['version_number']} (su carta)",
+        pdf_bytes=pdf, signer_id=u["id"], signer_name=u.get("full_name") or "", signer_email=u.get("email"),
+        athlete_id=None, society_id=sid, signed_at=signed_at, signature_base64=None,
+        extra={"pension_declaration_id": doc["id"], "pension_status": doc["status"], "version_number": doc["version_number"], "paper_signed": True},
+    )
+    await db.pension_declarations.update_one({"id": doc["id"]}, {"$set": {"signed_document_id": sd_id}})
+    doc["signed_document_id"] = sd_id
+    return {"ok": True, "declaration": _public(doc)}
