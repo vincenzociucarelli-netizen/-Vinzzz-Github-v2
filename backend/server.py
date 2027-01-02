@@ -22654,9 +22654,30 @@ class CompensationReceiptRequest(BaseModel):
     paper_mode: Optional[str] = None
     paper_signed_date: Optional[str] = None   # YYYY-MM-DD
     paper_scan_base64: Optional[str] = None   # scansione firmata (PDF o immagine)
+    # 🆕 02/01/2027 — anteprima di più mesi insieme: mesi precedenti ancora da firmare
+    # [{month, year, amount}] considerati come già percepiti nel "pregresso" del PDF
+    paper_pending_before: Optional[List[dict]] = None
 
 
-PAPER_SIGNATURE = "__PAPER__"  # sentinella: PDF con data e firma in bianco (firma a penna)
+PAPER_SIGNATURE = "__PAPER__"
+
+
+def _paper_pending_by_month(request, shift: int, payment_year: int) -> dict:
+    """Solo anteprima su carta: mesi precedenti non ancora firmati (stesso anno di cassa)."""
+    out: dict = {}
+    if request.paper_mode != "preview" or not request.paper_pending_before:
+        return out
+    for p in request.paper_pending_before:
+        try:
+            m, y, a = int(p.get("month")), int(p.get("year")), float(p.get("amount") or 0)
+        except (TypeError, ValueError):
+            continue
+        if (y, m) >= (int(request.year), int(request.month)):
+            continue
+        _, _py = _rebucket_month_year_for_payment(m, y, shift)
+        if _py == payment_year:
+            out[m] = out.get(m, 0.0) + a
+    return out  # sentinella: PDF con data e firma in bianco (firma a penna)
 
 
 def _merge_paper_scan(pdf_bytes: bytes, scan_b64: Optional[str]) -> bytes:
@@ -26492,7 +26513,9 @@ async def sign_compensation_receipt(
     _require_complete_anagrafica(coach)
 
     # 🆕 22/06/2026 — Enforcement cronologico server-side (FIX C+D).
-    await _check_chronological_receipts(
+    # 🆕 02/01/2027 — l'anteprima su carta si può preparare per qualsiasi mese
+    if request.paper_mode != "preview":
+      await _check_chronological_receipts(
         user_id=coach_id,
         target_year=request.year,
         target_month=request.month,
@@ -26552,6 +26575,8 @@ async def sign_compensation_receipt(
         if _rpy != _payment_year:
             continue
         signed_by_month[_rm] = signed_by_month.get(_rm, 0.0) + float(_r.get("amount_gross", _r.get("amount", 0)) or 0)
+    for _pm, _pa in _paper_pending_by_month(request, _shift, _payment_year).items():
+        signed_by_month[_pm] = signed_by_month.get(_pm, 0.0) + _pa
     yearly_total_from_receipts = sum(signed_by_month.values())
 
     # Include prior compensation only if the PAYMENT year equals the hiring year
@@ -32368,7 +32393,9 @@ async def sign_dirigente_compensation_receipt(
     _require_complete_anagrafica(dirigente)
 
     # 🆕 22/06/2026 — Enforcement cronologico server-side (FIX C+D).
-    await _check_chronological_receipts(
+    # 🆕 02/01/2027 — l'anteprima su carta si può preparare per qualsiasi mese
+    if request.paper_mode != "preview":
+      await _check_chronological_receipts(
         user_id=dirigente_id,
         target_year=request.year,
         target_month=request.month,
@@ -32426,6 +32453,8 @@ async def sign_dirigente_compensation_receipt(
         if _rpy != _payment_year:
             continue
         signed_by_month[_rm] = signed_by_month.get(_rm, 0.0) + float(_r.get("amount_gross", _r.get("amount", 0)) or 0)
+    for _pm, _pa in _paper_pending_by_month(request, _shift, _payment_year).items():
+        signed_by_month[_pm] = signed_by_month.get(_pm, 0.0) + _pa
     yearly_total_from_receipts = sum(signed_by_month.values())
 
     # Include prior compensation only if the PAYMENT year equals the hiring year
@@ -33189,7 +33218,9 @@ async def sign_collaboratore_compensation_receipt(
     _require_complete_anagrafica(collaboratore)
 
     # 🆕 22/06/2026 — Enforcement cronologico server-side (FIX C+D).
-    await _check_chronological_receipts(
+    # 🆕 02/01/2027 — l'anteprima su carta si può preparare per qualsiasi mese
+    if request.paper_mode != "preview":
+      await _check_chronological_receipts(
         user_id=collaboratore_id,
         target_year=request.year,
         target_month=request.month,
@@ -33267,9 +33298,12 @@ async def sign_collaboratore_compensation_receipt(
         if m:
             signed_by_month[m] = signed_by_month.get(m, 0) + float(r.get("amount_gross", 0) or 0)
     
+    _pending_prev = _paper_pending_by_month(request, _shift, _payment_year)
+    for _pm, _pa in _pending_prev.items():
+        signed_by_month[_pm] = signed_by_month.get(_pm, 0) + _pa
     yearly_total_collab = sum(float(r.get("amount_gross", 0) or 0) for r in yearly_records)
     yearly_total_coach = sum(float(r.get("amount_gross", 0) or 0) for r in coach_records)
-    yearly_total = yearly_total_collab + yearly_total_coach  # Combine both
+    yearly_total = yearly_total_collab + yearly_total_coach + sum(_pending_prev.values())  # Combine both
     
     # Check both field names for prior compensation (other_annual_compensation is the primary one)
     prior_compensation = collaboratore.get("other_annual_compensation", 0) or collaboratore.get("prior_year_compensation", 0) or 0

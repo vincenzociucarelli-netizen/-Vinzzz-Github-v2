@@ -415,3 +415,51 @@ async def offline_pension_declaration(user_id: str, body: PaperPensionRequest, c
     await db.pension_declarations.update_one({"id": doc["id"]}, {"$set": {"signed_document_id": sd_id}})
     doc["signed_document_id"] = sd_id
     return {"ok": True, "declaration": _public(doc)}
+
+
+# ─────────────── Quietanze su carta: PDF unico di più mesi ───────────────
+class BatchMonth(BaseModel):
+    month: int
+    year: int
+    amount: float
+    external: Optional[float] = 0
+
+
+class BatchReceiptsRequest(BaseModel):
+    months: List[BatchMonth]
+
+
+@router.post("/admin/offline-workers/{user_id}/receipts-batch-pdf")
+async def offline_receipts_batch_pdf(user_id: str, body: BatchReceiptsRequest, current_user=Depends(get_current_user)):
+    """🆕 02/01/2027 — Prepara in un solo PDF tutte le quietanze da firmare (es. settembre→dicembre).
+    Ogni quietanza considera come già percepiti i mesi precedenti del lotto (pregresso coerente)."""
+    from pypdf import PdfReader, PdfWriter
+    import server as srv
+    u = await _load(user_id, current_user)
+    fn = {
+        "coach": srv.sign_compensation_receipt,
+        "dirigente": srv.sign_dirigente_compensation_receipt,
+        "collaboratore": srv.sign_collaboratore_compensation_receipt,
+    }.get(u.get("role"))
+    if not fn:
+        raise HTTPException(status_code=400, detail="Ruolo non gestito")
+    months = sorted(body.months, key=lambda m: (m.year, m.month))
+    if not months:
+        raise HTTPException(status_code=400, detail="Nessun mese selezionato")
+    writer = PdfWriter()
+    pending: list = []
+    for m in months:
+        ext = float(m.external or 0)
+        req = srv.CompensationReceiptRequest(
+            month=m.month, year=m.year, amount_gross=float(m.amount), signature_base64="",
+            external_compensation_amount=ext, external_compensation_none=ext <= 0,
+            paper_mode="preview", paper_pending_before=list(pending),
+        )
+        res = await fn(u["id"], req, current_user)
+        for page in PdfReader(io.BytesIO(base64.b64decode(res["pdf_base64"]))).pages:
+            writer.add_page(page)
+        pending.append({"month": m.month, "year": m.year, "amount": float(m.amount)})
+    out = io.BytesIO()
+    writer.write(out)
+    last = (u.get("last_name") or "lavoratore").replace(" ", "_")
+    return {"pdf_base64": base64.b64encode(out.getvalue()).decode(), "pdf_filename": f"quietanze_da_firmare_{last}.pdf", "count": len(months)}

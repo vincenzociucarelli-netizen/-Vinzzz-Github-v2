@@ -1,11 +1,13 @@
 /**
  * 🆕 30/12/2026 — Quietanze mensili su carta direttamente dalla scheda del
- * lavoratore senza app: stampa della prossima quietanza da firmare (ordine
- * cronologico) e registrazione della scansione firmata.
+ * lavoratore senza app.
+ * 🆕 02/01/2027 — Si preparano TUTTE le quietanze arretrate insieme (un solo PDF,
+ * pregresso coerente mese per mese); la registrazione delle firmate resta in ordine.
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, Alert, Platform } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
+import { Ionicons } from '../Icon';
 import api from '../../services/api';
 import { openPdfBase64, readPickedFileBase64 } from '../../utils/pdfBase64';
 import { isoToIt, itToIso, todayIt } from '../../utils/itDate';
@@ -14,17 +16,18 @@ const MONTHS = ['', 'Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno'
 const notify = (t: string, m: string) => (Platform.OS === 'web' ? window.alert(m) : Alert.alert(t, m));
 const errMsg = (e: any, fb: string) => e?.response?.data?.detail?.message || e?.response?.data?.detail || fb;
 const num = (v: string) => parseFloat((v || '0').replace(',', '.')) || 0;
+const keyOf = (y: number, m: number) => `${y}-${m}`;
 
 type Rec = { month: number; year: number; receipt_signed?: boolean; amount_gross?: number; receipt_signed_date?: string };
+type Row = { amount: string; external: string; on: boolean };
 
 export default function OfflineReceiptsSection({ user }: { user: any }) {
   const [recs, setRecs] = useState<Rec[]>([]);
   const [loading, setLoading] = useState(true);
-  const [amount, setAmount] = useState('');
-  const [external, setExternal] = useState('');
+  const [rows, setRows] = useState<Record<string, Row>>({});
   const [date, setDate] = useState(todayIt());
   const [scan, setScan] = useState<{ name: string; b64: string } | null>(null);
-  const [busy, setBusy] = useState<'' | 'print' | 'save'>('');
+  const [busy, setBusy] = useState('');
 
   const load = useCallback(async () => {
     try {
@@ -50,30 +53,40 @@ export default function OfflineReceiptsSection({ user }: { user: any }) {
     return out;
   }, [user.contract_start_date, user.contract_end_date, recs]);
 
-  const next = months.find((m) => !m.rec?.receipt_signed);
+  const pending = months.filter((m) => !m.rec?.receipt_signed);
   const signed = months.filter((m) => m.rec?.receipt_signed);
+  const next = pending[0];
 
+  // Importi predefiniti per i mesi da firmare (compenso mensile o importo già previsto)
   useEffect(() => {
-    setAmount(String(next?.rec?.amount_gross || user.monthly_compensation || ''));
-  }, [next?.year, next?.month, next?.rec?.amount_gross, user.monthly_compensation]);
+    setRows((prev) => {
+      const out: Record<string, Row> = {};
+      pending.forEach((m) => {
+        const k = keyOf(m.year, m.month);
+        out[k] = prev[k] || { amount: String(m.rec?.amount_gross || user.monthly_compensation || ''), external: '', on: true };
+      });
+      return out;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pending.map((m) => keyOf(m.year, m.month)).join('|'), user.monthly_compensation]);
 
-  const body = () => {
-    const ext = num(external);
-    return {
-      month: next!.month, year: next!.year, amount_gross: num(amount), signature_base64: '',
-      external_compensation_amount: ext, external_compensation_none: ext <= 0,
-    };
-  };
-  const endpoint = `/${user.role}/${user.id}/compensation/receipt`;
+  const setRow = (k: string, patch: Partial<Row>) => setRows((p) => ({ ...p, [k]: { ...p[k], ...patch } }));
+  const selected = pending.filter((m) => rows[keyOf(m.year, m.month)]?.on);
 
-  const print = async () => {
-    if (!next) return;
-    if (num(amount) <= 0) return notify('Importo mancante', 'Inserisci il compenso lordo del mese');
-    setBusy('print');
+  const printBatch = async (list: typeof pending, tag: string) => {
+    if (!list.length) return notify('Nessun mese', 'Seleziona almeno un mese da preparare');
+    const bad = list.find((m) => num(rows[keyOf(m.year, m.month)]?.amount) <= 0);
+    if (bad) return notify('Importo mancante', `Inserisci il compenso lordo di ${MONTHS[bad.month]} ${bad.year}`);
+    setBusy(tag);
     try {
-      const r = await api.post(endpoint, { ...body(), paper_mode: 'preview' });
-      await openPdfBase64(r.data.pdf_base64, r.data.pdf_filename || 'quietanza_da_firmare.pdf');
-    } catch (e: any) { notify('Errore', errMsg(e, 'Impossibile generare la quietanza')); } finally { setBusy(''); }
+      const r = await api.post(`/admin/offline-workers/${user.id}/receipts-batch-pdf`, {
+        months: list.map((m) => {
+          const row = rows[keyOf(m.year, m.month)];
+          return { month: m.month, year: m.year, amount: num(row.amount), external: num(row.external) };
+        }),
+      });
+      await openPdfBase64(r.data.pdf_base64, r.data.pdf_filename || 'quietanze_da_firmare.pdf');
+    } catch (e: any) { notify('Errore', errMsg(e, 'Impossibile preparare le quietanze')); } finally { setBusy(''); }
   };
 
   const pick = async () => {
@@ -84,14 +97,20 @@ export default function OfflineReceiptsSection({ user }: { user: any }) {
 
   const save = async () => {
     if (!next) return;
+    const row = rows[keyOf(next.year, next.month)];
     const iso = itToIso(date);
     if (!iso) return notify('Data non valida', 'Usa il formato gg/mm/aaaa');
     if (!scan) return notify('Scansione mancante', 'Allega la scansione o la foto della quietanza firmata');
+    if (!row || num(row.amount) <= 0) return notify('Importo mancante', 'Inserisci il compenso lordo del mese');
     setBusy('save');
     try {
-      await api.post(endpoint, { ...body(), paper_mode: 'register', paper_signed_date: iso, paper_scan_base64: scan.b64 });
+      const ext = num(row.external);
+      await api.post(`/${user.role}/${user.id}/compensation/receipt`, {
+        month: next.month, year: next.year, amount_gross: num(row.amount), signature_base64: '',
+        external_compensation_amount: ext, external_compensation_none: ext <= 0,
+        paper_mode: 'register', paper_signed_date: iso, paper_scan_base64: scan.b64,
+      });
       setScan(null);
-      setExternal('');
       notify('Registrata', `Quietanza di ${MONTHS[next.month]} ${next.year} registrata come firmata`);
       load();
     } catch (e: any) { notify('Errore', errMsg(e, 'Registrazione non riuscita')); } finally { setBusy(''); }
@@ -104,25 +123,53 @@ export default function OfflineReceiptsSection({ user }: { user: any }) {
         <Text style={styles.hint}>Imposta inizio contratto e compenso mensile nella sezione Compensi: qui compariranno le quietanze da stampare.</Text>
       ) : (
         <>
-          {next ? (
+          {pending.length > 0 ? (
             <>
-              <Text style={styles.next} testID="offline-receipt-next">Da firmare: {MONTHS[next.month]} {next.year}</Text>
-              <Text style={styles.hint}>Le quietanze vanno firmate in ordine: dopo la registrazione compare il mese successivo.</Text>
-              <Text style={styles.label}>Compenso lordo del mese (€)</Text>
-              <TextInput value={amount} onChangeText={setAmount} keyboardType="decimal-pad" style={styles.input} testID="offline-receipt-amount" />
-              <Text style={styles.label}>Compensi da altre associazioni nel mese (€, facoltativo)</Text>
-              <TextInput value={external} onChangeText={setExternal} keyboardType="decimal-pad" placeholder="0" style={styles.input} testID="offline-receipt-external" />
-              <TouchableOpacity onPress={print} disabled={!!busy} style={[styles.btn, !!busy && styles.dim]} testID="offline-receipt-print">
-                {busy === 'print' ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>📄 PDF quietanza di {MONTHS[next.month]}</Text>}
+              <Text style={styles.next} testID="offline-receipt-next">
+                {pending.length === 1 ? '1 quietanza da firmare' : `${pending.length} quietanze da firmare`}
+              </Text>
+              <Text style={styles.hint}>Controlla gli importi, poi prepara in un solo PDF tutte le quietanze selezionate: ognuna riporta il pregresso dei mesi precedenti.</Text>
+              {pending.map((m) => {
+                const k = keyOf(m.year, m.month);
+                const row = rows[k];
+                if (!row) return null;
+                return (
+                  <View key={k} style={styles.monthRow} testID={`offline-receipt-row-${k}`}>
+                    <TouchableOpacity onPress={() => setRow(k, { on: !row.on })} style={styles.check} testID={`offline-receipt-check-${k}`}>
+                      <Ionicons name={row.on ? 'checkbox' : 'square-outline'} size={22} color="#1E3A8A" />
+                      <Text style={styles.monthName}>{MONTHS[m.month]} {m.year}</Text>
+                    </TouchableOpacity>
+                    <View style={styles.inputs}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.small}>Compenso €</Text>
+                        <TextInput value={row.amount} onChangeText={(t) => setRow(k, { amount: t })} keyboardType="decimal-pad" style={styles.inputSm} testID={`offline-receipt-amount-${k}`} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.small}>Altre assoc. €</Text>
+                        <TextInput value={row.external} onChangeText={(t) => setRow(k, { external: t })} keyboardType="decimal-pad" placeholder="0" style={styles.inputSm} />
+                      </View>
+                    </View>
+                  </View>
+                );
+              })}
+              <TouchableOpacity onPress={() => printBatch(selected, 'batch')} disabled={!!busy} style={[styles.btn, !!busy && styles.dim]} testID="offline-receipt-print-all">
+                {busy === 'batch' ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>📄 PDF di {selected.length === 1 ? '1 quietanza' : `${selected.length} quietanze`} da firmare</Text>}
               </TouchableOpacity>
-              <Text style={[styles.label, { marginTop: 12 }]}>Data della firma (gg/mm/aaaa)</Text>
-              <TextInput value={date} onChangeText={setDate} placeholder="gg/mm/aaaa" style={styles.input} testID="offline-receipt-date" />
-              <TouchableOpacity onPress={pick} style={styles.btnOutline} testID="offline-receipt-pick">
-                <Text style={styles.btnOutlineText} numberOfLines={1}>{scan ? `📎 ${scan.name}` : '📎 Allega scansione firmata (PDF o foto)'}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={save} disabled={!!busy} style={[styles.btn, styles.btnGreen, !!busy && styles.dim]} testID="offline-receipt-save">
-                {busy === 'save' ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>Registra quietanza firmata</Text>}
-              </TouchableOpacity>
+
+              {next && (
+                <View style={styles.registerBox}>
+                  <Text style={styles.regTitle} testID="offline-receipt-register-month">Registra firmata: {MONTHS[next.month]} {next.year}</Text>
+                  <Text style={styles.hint}>Le firmate si registrano una alla volta, dalla più vecchia: dopo la registrazione compare il mese successivo.</Text>
+                  <Text style={styles.label}>Data della firma (gg/mm/aaaa)</Text>
+                  <TextInput value={date} onChangeText={setDate} placeholder="gg/mm/aaaa" style={styles.input} testID="offline-receipt-date" />
+                  <TouchableOpacity onPress={pick} style={styles.btnOutline} testID="offline-receipt-pick">
+                    <Text style={styles.btnOutlineText} numberOfLines={1}>{scan ? `📎 ${scan.name}` : `📎 Allega scansione firmata di ${MONTHS[next.month]} (PDF o foto)`}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity onPress={save} disabled={!!busy} style={[styles.btn, styles.btnGreen, !!busy && styles.dim]} testID="offline-receipt-save">
+                    {busy === 'save' ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>Registra quietanza di {MONTHS[next.month]} firmata</Text>}
+                  </TouchableOpacity>
+                </View>
+              )}
             </>
           ) : (
             <Text style={styles.ok}>✅ Tutte le quietanze fino al mese corrente sono firmate</Text>
@@ -131,7 +178,7 @@ export default function OfflineReceiptsSection({ user }: { user: any }) {
             <View style={{ marginTop: 12 }}>
               <Text style={styles.label}>Già firmate</Text>
               {signed.map((m) => (
-                <Text key={`${m.year}-${m.month}`} style={styles.signedRow}>
+                <Text key={keyOf(m.year, m.month)} style={styles.signedRow}>
                   ✅ {MONTHS[m.month]} {m.year} · € {Number(m.rec?.amount_gross || 0).toFixed(2).replace('.', ',')}
                   {m.rec?.receipt_signed_date ? ` · firmata il ${isoToIt(String(m.rec.receipt_signed_date))}` : ''}
                 </Text>
@@ -150,12 +197,20 @@ const styles = StyleSheet.create({
   hint: { fontSize: 12, color: '#555', marginBottom: 8, lineHeight: 17 },
   next: { fontSize: 15, fontWeight: '700', color: '#E65100', marginBottom: 4 },
   ok: { fontSize: 13, color: '#1B5E20', fontWeight: '600', backgroundColor: '#E8F5E9', borderRadius: 8, padding: 10 },
+  monthRow: { backgroundColor: '#fff', borderRadius: 10, borderWidth: 1, borderColor: '#E3E7F3', padding: 10, marginBottom: 8 },
+  check: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36 },
+  monthName: { fontSize: 15, fontWeight: '700', color: '#333' },
+  inputs: { flexDirection: 'row', gap: 10, marginTop: 4 },
+  small: { fontSize: 11, color: '#777', marginBottom: 2 },
+  inputSm: { borderWidth: 1, borderColor: '#D0D5E8', borderRadius: 8, backgroundColor: '#fff', paddingHorizontal: 10, minHeight: 44, fontSize: 15, color: '#333' },
+  registerBox: { marginTop: 14, padding: 12, borderRadius: 10, backgroundColor: '#F1F8E9', borderWidth: 1, borderColor: '#C5E1A5' },
+  regTitle: { fontSize: 14, fontWeight: '700', color: '#2E7D32', marginBottom: 4 },
   label: { fontSize: 12, fontWeight: '600', color: '#555', marginBottom: 3 },
   input: { borderWidth: 1, borderColor: '#D0D5E8', borderRadius: 10, backgroundColor: '#fff', paddingHorizontal: 12, minHeight: 44, fontSize: 15, color: '#333', marginBottom: 8 },
-  btn: { backgroundColor: '#1E3A8A', borderRadius: 10, minHeight: 44, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
+  btn: { backgroundColor: '#1E3A8A', borderRadius: 10, minHeight: 44, alignItems: 'center', justifyContent: 'center', marginTop: 4, paddingHorizontal: 12 },
   btnGreen: { backgroundColor: '#2E7D32', marginTop: 8 },
-  btnText: { color: '#fff', fontWeight: '700', fontSize: 15 },
-  btnOutline: { borderWidth: 1, borderColor: '#1E3A8A', borderRadius: 10, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
+  btnText: { color: '#fff', fontWeight: '700', fontSize: 15, textAlign: 'center' },
+  btnOutline: { borderWidth: 1, borderColor: '#1E3A8A', borderRadius: 10, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, backgroundColor: '#fff' },
   btnOutlineText: { color: '#1E3A8A', fontWeight: '600', fontSize: 14 },
   dim: { opacity: 0.6 },
   signedRow: { fontSize: 13, color: '#333', paddingVertical: 4 },
