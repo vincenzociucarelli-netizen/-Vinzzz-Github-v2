@@ -423,6 +423,7 @@ class BatchMonth(BaseModel):
     year: int
     amount: float
     external: Optional[float] = 0
+    payment_date: Optional[str] = None   # AAAA-MM-GG (data bonifico, facoltativa)
 
 
 class BatchReceiptsRequest(BaseModel):
@@ -453,12 +454,12 @@ async def offline_receipts_batch_pdf(user_id: str, body: BatchReceiptsRequest, c
         req = srv.CompensationReceiptRequest(
             month=m.month, year=m.year, amount_gross=float(m.amount), signature_base64="",
             external_compensation_amount=ext, external_compensation_none=ext <= 0,
-            paper_mode="preview", paper_pending_before=list(pending),
+            paper_mode="preview", paper_pending_before=list(pending), paper_payment_date=m.payment_date or None,
         )
         res = await fn(u["id"], req, current_user)
         for page in PdfReader(io.BytesIO(base64.b64decode(res["pdf_base64"]))).pages:
             writer.add_page(page)
-        pending.append({"month": m.month, "year": m.year, "amount": float(m.amount)})
+        pending.append({"month": m.month, "year": m.year, "amount": float(m.amount), "payment_date": m.payment_date})
     out = io.BytesIO()
     writer.write(out)
     last = (u.get("last_name") or "lavoratore").replace(" ", "_")

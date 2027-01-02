@@ -13344,7 +13344,7 @@ async def sign_athlete_compensation_receipt_with_signature(
         _rm, _ry = _r.get("month"), _r.get("year")
         if _rm == month and _ry == year:
             continue
-        _, _rpy = _rebucket_month_year_for_payment(int(_rm), int(_ry), _shift)
+        _rpy = _record_pay_year(_r, _shift)
         if _rpy != _payment_year:
             continue
         signed_by_month[_rm] = signed_by_month.get(_rm, 0.0) + float(_r.get("amount", 0) or 0)
@@ -22657,9 +22657,45 @@ class CompensationReceiptRequest(BaseModel):
     # 🆕 02/01/2027 — anteprima di più mesi insieme: mesi precedenti ancora da firmare
     # [{month, year, amount}] considerati come già percepiti nel "pregresso" del PDF
     paper_pending_before: Optional[List[dict]] = None
+    # 🆕 02/01/2027 — data del bonifico (AAAA-MM-GG, facoltativa): decide l'anno di cassa
+    # (es. dicembre pagato a dicembre) e il "pregresso al" (giorno prima del bonifico)
+    paper_payment_date: Optional[str] = None
 
 
 PAPER_SIGNATURE = "__PAPER__"
+
+
+def _paydate_year(v) -> Optional[int]:
+    try:
+        return int(str(v)[:4]) if v else None
+    except ValueError:
+        return None
+
+
+def _record_pay_year(r: dict, shift: int) -> int:
+    """Anno di cassa di una quietanza: data bonifico registrata, altrimenti regola della società."""
+    _y = _paydate_year(r.get("paper_payment_date"))
+    if _y:
+        return _y
+    return _rebucket_month_year_for_payment(int(r.get("month")), int(r.get("year")), shift)[1]
+
+
+def _request_pay_year(request, shift: int) -> int:
+    return _paydate_year(getattr(request, "paper_payment_date", None)) or \
+        _rebucket_month_year_for_payment(int(request.month), int(request.year), shift)[1]
+
+
+def _paper_prior_date(month: int, year: int, payment_year: int, payment_date: Optional[str]) -> str:
+    """"Compensi pregressi al": giorno prima del bonifico se indicato; altrimenti il 1° del mese
+    della quietanza (o il 1° gennaio se il pagamento slitta all'anno successivo)."""
+    if payment_date:
+        try:
+            return (datetime.strptime(str(payment_date)[:10], "%Y-%m-%d") - timedelta(days=1)).strftime("%d/%m/%Y")
+        except ValueError:
+            pass
+    if payment_year > int(year):
+        return f"01/01/{payment_year}"
+    return f"01/{int(month):02d}/{int(year)}"
 
 
 def _paper_pending_by_month(request, shift: int, payment_year: int) -> dict:
@@ -22674,7 +22710,7 @@ def _paper_pending_by_month(request, shift: int, payment_year: int) -> dict:
             continue
         if (y, m) >= (int(request.year), int(request.month)):
             continue
-        _, _py = _rebucket_month_year_for_payment(m, y, shift)
+        _py = _paydate_year(p.get("payment_date")) or _rebucket_month_year_for_payment(m, y, shift)[1]
         if _py == payment_year:
             out[m] = out.get(m, 0.0) + a
     return out  # sentinella: PDF con data e firma in bianco (firma a penna)
@@ -22725,9 +22761,9 @@ def _paper_now(mode: Optional[str], signed_date: Optional[str]) -> Optional[date
         raise HTTPException(status_code=400, detail="Data firma non valida (AAAA-MM-GG)")
 
 
-def _paper_details(prior, contract_start, monthly, external, yearly_total) -> dict:
+def _paper_details(prior, contract_start, monthly, external, yearly_total, prior_date: Optional[str] = None) -> dict:
     cs = str(contract_start)[:10] if contract_start else ""
-    return {"prior": prior, "prior_date": "/".join(cs.split("-")[::-1]) if cs else None,
+    return {"prior": prior, "prior_date": prior_date or ("/".join(cs.split("-")[::-1]) if cs else None),
             "monthly": monthly, "external": external, "yearly_total": yearly_total}
 
 
@@ -26559,7 +26595,7 @@ async def sign_compensation_receipt(
             contract_start_year = contract_start.year
     _timing = await _get_payment_timing(coach.get("society_id"))
     _shift = _payment_shift_from_timing(_timing)
-    _, _payment_year = _rebucket_month_year_for_payment(int(request.month), int(request.year), _shift)
+    _payment_year = _request_pay_year(request, _shift)
     _candidate_years = [request.year] if _shift == 0 else [request.year - 1, request.year, request.year + 1]
     _all_signed = await db.coach_compensations.find({
         "coach_id": coach_id,
@@ -26571,7 +26607,7 @@ async def sign_compensation_receipt(
         _rm, _ry = _r.get("month"), _r.get("year")
         if _rm == request.month and _ry == request.year:
             continue
-        _, _rpy = _rebucket_month_year_for_payment(int(_rm), int(_ry), _shift)
+        _rpy = _record_pay_year(_r, _shift)
         if _rpy != _payment_year:
             continue
         signed_by_month[_rm] = signed_by_month.get(_rm, 0.0) + float(_r.get("amount_gross", _r.get("amount", 0)) or 0)
@@ -26775,7 +26811,7 @@ Il collaboratore è consapevole degli obblighi fiscali e contributivi derivanti 
                 coach_amount=coach_amount_for_pdf,
                 athlete_pro_amount=athlete_pro_amount_for_pdf,
                 inps_breakdown=inps_breakdown,
-                paper_details=_paper_details(prior_for_year, contract_start, coach.get("monthly_compensation", 0), pending_external_amount, new_total) if request.paper_mode else None,
+                paper_details=_paper_details(prior_for_year, contract_start, coach.get("monthly_compensation", 0), pending_external_amount, new_total, _paper_prior_date(request.month, request.year, _payment_year, request.paper_payment_date)) if request.paper_mode else None,
             )
             pdf_filename_prefix = "quietanza"
             doc_type = "compensation_receipt"
@@ -26911,6 +26947,8 @@ Il collaboratore è consapevole degli obblighi fiscali e contributivi derivanti 
             exceeded_15000_date=now if first_time_exceeded_15000 else None
         )
         await db.coach_compensations.insert_one(record.dict())
+    if request.paper_mode == "register" and request.paper_payment_date:
+        await db.coach_compensations.update_one({"coach_id": coach_id, "month": request.month, "year": request.year}, {"$set": {"paper_payment_date": request.paper_payment_date[:10]}})
     
     # 🆕 UNIFICAZIONE: se il coach è anche atleta PRO, crea record gemello in
     # athlete_compensation_receipts così la dashboard atleta mostra il mese come firmato.
@@ -28339,10 +28377,12 @@ def generate_monthly_receipt_pdf(
         c.setFont("Helvetica-Bold", 10)
         c.drawString(2*cm, y, "Dichiarazioni del collaboratore (confermate con la firma):")
         c.setFont("Helvetica", 10)
+        # 🆕 02/01/2027 — pregresso = tutto il percepito nell'anno prima di questa quietanza
+        # (pregresso dichiarato + mensilità già pagate); tolto "compenso mensile concordato"
+        _prior_shown = max(0.0, float(paper_details.get("yearly_total") or 0) - float(amount_gross or 0) - float(paper_details.get("external") or 0))
         for _lbl, _val in (
-            (f"Compensi pregressi al {paper_details.get('prior_date') or '____/____/______'}", paper_details.get("prior")),
+            (f"Compensi pregressi al {paper_details.get('prior_date') or '____/____/______'}", _prior_shown),
             (f"Compenso per il mese di {month_name} {year}", amount_gross),
-            ("Compenso mensile concordato", paper_details.get("monthly")),
             ("Compensi da altre associazioni/società sportive (dall'ultima quietanza)", paper_details.get("external")),
             ("Totale compensi sportivi dell'anno (questa quietanza inclusa)", paper_details.get("yearly_total")),
         ):
@@ -32437,7 +32477,7 @@ async def sign_dirigente_compensation_receipt(
             contract_start_year = contract_start.year
     _timing = await _get_payment_timing(dirigente.get("society_id"))
     _shift = _payment_shift_from_timing(_timing)
-    _, _payment_year = _rebucket_month_year_for_payment(int(request.month), int(request.year), _shift)
+    _payment_year = _request_pay_year(request, _shift)
     _candidate_years = [request.year] if _shift == 0 else [request.year - 1, request.year, request.year + 1]
     _all_signed = await db.dirigente_compensations.find({
         "dirigente_id": dirigente_id,
@@ -32449,7 +32489,7 @@ async def sign_dirigente_compensation_receipt(
         _rm, _ry = _r.get("month"), _r.get("year")
         if _rm == request.month and _ry == request.year:
             continue
-        _, _rpy = _rebucket_month_year_for_payment(int(_rm), int(_ry), _shift)
+        _rpy = _record_pay_year(_r, _shift)
         if _rpy != _payment_year:
             continue
         signed_by_month[_rm] = signed_by_month.get(_rm, 0.0) + float(_r.get("amount_gross", _r.get("amount", 0)) or 0)
@@ -32585,7 +32625,7 @@ async def sign_dirigente_compensation_receipt(
                 signer_id=dirigente_id,
                 role_label="Dirigente",
                 inps_breakdown=inps_breakdown,
-                paper_details=_paper_details(prior_for_year, contract_start, dirigente.get("monthly_compensation", 0), pending_external_amount, new_total) if request.paper_mode else None,
+                paper_details=_paper_details(prior_for_year, contract_start, dirigente.get("monthly_compensation", 0), pending_external_amount, new_total, _paper_prior_date(request.month, request.year, _payment_year, request.paper_payment_date)) if request.paper_mode else None,
             )
             pdf_filename_prefix = "quietanza_dirigente"
             doc_type = "compensation_receipt"
@@ -32700,6 +32740,8 @@ async def sign_dirigente_compensation_receipt(
             exceeded_15000_date=now if first_time_exceeded_15000 else None
         )
         await db.dirigente_compensations.insert_one(record.dict())
+    if request.paper_mode == "register" and request.paper_payment_date:
+        await db.dirigente_compensations.update_one({"dirigente_id": dirigente_id, "month": request.month, "year": request.year}, {"$set": {"paper_payment_date": request.paper_payment_date[:10]}})
     
     # ✅ Quietanza salvata: ORA registra la dichiarazione esterna (evita orfani)
     try:
@@ -33265,7 +33307,7 @@ async def sign_collaboratore_compensation_receipt(
     # in quell'anno il pregresso non si riporta). Combina collaboratore + coach per cassa.
     _timing = await _get_payment_timing(collaboratore.get("society_id"))
     _shift = _payment_shift_from_timing(_timing)
-    _, _payment_year = _rebucket_month_year_for_payment(int(request.month), int(request.year), _shift)
+    _payment_year = _request_pay_year(request, _shift)
     _cand = [request.year] if _shift == 0 else [request.year - 1, request.year, request.year + 1]
     yearly_records = await db.collaboratore_compensations.find({
         "collaboratore_id": collaboratore_id,
@@ -33282,8 +33324,7 @@ async def sign_collaboratore_compensation_receipt(
         _rm, _ry = r.get("month"), r.get("year")
         if _rm == request.month and _ry == request.year:
             return False
-        _, _rpy = _rebucket_month_year_for_payment(int(_rm), int(_ry), _shift)
-        return _rpy == _payment_year
+        return _record_pay_year(r, _shift) == _payment_year
     yearly_records = [r for r in yearly_records if _in_pay_year(r)]
     coach_records = [r for r in coach_records if _in_pay_year(r)]
 
@@ -33471,7 +33512,7 @@ async def sign_collaboratore_compensation_receipt(
                 inps_breakdown=inps_breakdown,
                 paper_details={
                     "prior": prior_for_year,
-                    "prior_date": (str(contract_start)[:10].split("-")[::-1] and "/".join(str(contract_start)[:10].split("-")[::-1])) if contract_start else None,
+                    "prior_date": _paper_prior_date(request.month, request.year, _payment_year, request.paper_payment_date),
                     "monthly": collaboratore.get("monthly_compensation", 0),
                     "external": pending_external_amount,
                     "yearly_total": new_total,
@@ -33583,6 +33624,8 @@ async def sign_collaboratore_compensation_receipt(
         _nr = new_record.dict()
         _nr["signed_on_paper"] = _paper
         await db.collaboratore_compensations.insert_one(_nr)
+    if request.paper_mode == "register" and request.paper_payment_date:
+        await db.collaboratore_compensations.update_one({"collaboratore_id": collaboratore_id, "month": request.month, "year": request.year}, {"$set": {"paper_payment_date": request.paper_payment_date[:10]}})
     
     # ✅ Quietanza salvata: ORA registra la dichiarazione esterna (evita orfani)
     try:

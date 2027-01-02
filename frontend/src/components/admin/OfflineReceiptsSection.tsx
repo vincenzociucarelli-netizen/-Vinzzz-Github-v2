@@ -19,7 +19,7 @@ const num = (v: string) => parseFloat((v || '0').replace(',', '.')) || 0;
 const keyOf = (y: number, m: number) => `${y}-${m}`;
 
 type Rec = { month: number; year: number; receipt_signed?: boolean; amount_gross?: number; receipt_signed_date?: string };
-type Row = { amount: string; external: string; on: boolean };
+type Row = { amount: string; external: string; on: boolean; paid: string };
 
 export default function OfflineReceiptsSection({ user }: { user: any }) {
   const [recs, setRecs] = useState<Rec[]>([]);
@@ -63,7 +63,7 @@ export default function OfflineReceiptsSection({ user }: { user: any }) {
       const out: Record<string, Row> = {};
       pending.forEach((m) => {
         const k = keyOf(m.year, m.month);
-        out[k] = prev[k] || { amount: String(m.rec?.amount_gross || user.monthly_compensation || ''), external: '', on: true };
+        out[k] = prev[k] || { amount: String(m.rec?.amount_gross || user.monthly_compensation || ''), external: '', on: true, paid: '' };
       });
       return out;
     });
@@ -77,12 +77,14 @@ export default function OfflineReceiptsSection({ user }: { user: any }) {
     if (!list.length) return notify('Nessun mese', 'Seleziona almeno un mese da preparare');
     const bad = list.find((m) => num(rows[keyOf(m.year, m.month)]?.amount) <= 0);
     if (bad) return notify('Importo mancante', `Inserisci il compenso lordo di ${MONTHS[bad.month]} ${bad.year}`);
+    const badDate = list.find((m) => { const p = rows[keyOf(m.year, m.month)]?.paid?.trim(); return !!p && !itToIso(p); });
+    if (badDate) return notify('Data non valida', `Data bonifico di ${MONTHS[badDate.month]}: usa il formato gg/mm/aaaa`);
     setBusy(tag);
     try {
       const r = await api.post(`/admin/offline-workers/${user.id}/receipts-batch-pdf`, {
         months: list.map((m) => {
           const row = rows[keyOf(m.year, m.month)];
-          return { month: m.month, year: m.year, amount: num(row.amount), external: num(row.external) };
+          return { month: m.month, year: m.year, amount: num(row.amount), external: num(row.external), payment_date: row.paid.trim() ? itToIso(row.paid) : null };
         }),
       });
       await openPdfBase64(r.data.pdf_base64, r.data.pdf_filename || 'quietanze_da_firmare.pdf');
@@ -102,13 +104,15 @@ export default function OfflineReceiptsSection({ user }: { user: any }) {
     if (!iso) return notify('Data non valida', 'Usa il formato gg/mm/aaaa');
     if (!scan) return notify('Scansione mancante', 'Allega la scansione o la foto della quietanza firmata');
     if (!row || num(row.amount) <= 0) return notify('Importo mancante', 'Inserisci il compenso lordo del mese');
+    const paidIso = row.paid.trim() ? itToIso(row.paid) : null;
+    if (row.paid.trim() && !paidIso) return notify('Data non valida', 'Data bonifico: usa il formato gg/mm/aaaa');
     setBusy('save');
     try {
       const ext = num(row.external);
       await api.post(`/${user.role}/${user.id}/compensation/receipt`, {
         month: next.month, year: next.year, amount_gross: num(row.amount), signature_base64: '',
         external_compensation_amount: ext, external_compensation_none: ext <= 0,
-        paper_mode: 'register', paper_signed_date: iso, paper_scan_base64: scan.b64,
+        paper_mode: 'register', paper_signed_date: iso, paper_scan_base64: scan.b64, paper_payment_date: paidIso,
       });
       setScan(null);
       notify('Registrata', `Quietanza di ${MONTHS[next.month]} ${next.year} registrata come firmata`);
@@ -128,7 +132,7 @@ export default function OfflineReceiptsSection({ user }: { user: any }) {
               <Text style={styles.next} testID="offline-receipt-next">
                 {pending.length === 1 ? '1 quietanza da firmare' : `${pending.length} quietanze da firmare`}
               </Text>
-              <Text style={styles.hint}>Controlla gli importi, poi prepara in un solo PDF tutte le quietanze selezionate: ognuna riporta il pregresso dei mesi precedenti.</Text>
+              <Text style={styles.hint}>Controlla gli importi, poi prepara in un solo PDF tutte le quietanze selezionate: ognuna riporta il pregresso dei mesi precedenti al 1° del mese. Se indichi la data del bonifico, il pregresso è al giorno prima e conta l&apos;anno del bonifico (es. dicembre pagato a dicembre).</Text>
               {pending.map((m) => {
                 const k = keyOf(m.year, m.month);
                 const row = rows[k];
@@ -149,6 +153,8 @@ export default function OfflineReceiptsSection({ user }: { user: any }) {
                         <TextInput value={row.external} onChangeText={(t) => setRow(k, { external: t })} keyboardType="decimal-pad" placeholder="0" style={styles.inputSm} />
                       </View>
                     </View>
+                    <Text style={[styles.small, { marginTop: 6 }]}>Bonifico fatto il (facoltativo, gg/mm/aaaa)</Text>
+                    <TextInput value={row.paid} onChangeText={(t) => setRow(k, { paid: t })} placeholder="es. 30/12/2026" style={styles.inputSm} testID={`offline-receipt-paid-${k}`} />
                   </View>
                 );
               })}
